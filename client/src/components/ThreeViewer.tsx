@@ -74,11 +74,13 @@ export function ThreeViewer({ modelUrl, modelTargetSize = 2 }: ThreeViewerProps)
         <Canvas dpr={[1, 2]} camera={{ fov: 45 }} className="w-full h-full">
           <color attach="background" args={["#ffffff"]} />
 
-          <ambientLight intensity={0.4} />
+          <ambientLight intensity={0.6} />
           <hemisphereLight
             args={["#ffffff", "#444444", 0.8]}
             position={[0, 50, 0]}
           />
+          <directionalLight position={[5, 5, 5]} intensity={1} />
+          <Environment preset="studio" />
 
           <PresentationControls speed={1.5} global zoom={0.7} polar={[-0.1, Math.PI / 4]}>
             <ErrorBoundary setHasError={setError}>
