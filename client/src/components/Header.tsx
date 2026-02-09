@@ -15,13 +15,15 @@ export function Header() {
 
       <div className="pointer-events-auto">
         {user ? (
-          <Link href="/admin">
-            <MinimalButton variant="outline">Admin Dashboard</MinimalButton>
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link href="/admin">
+              <MinimalButton variant="outline">Admin Dashboard</MinimalButton>
+            </Link>
+          </div>
         ) : (
-          <Link href="/api/login">
+          <a href="/api/login">
             <MinimalButton variant="outline">Student Login</MinimalButton>
-          </Link>
+          </a>
         )}
       </div>
     </div>

@@ -55,7 +55,7 @@ export function ThreeViewer({ modelUrl }: ThreeViewerProps) {
           <color attach="background" args={["#ffffff"]} />
           
           <PresentationControls speed={1.5} global zoom={0.7} polar={[-0.1, Math.PI / 4]}>
-            <Stage environment="city" intensity={0.5} contactShadow={{ opacity: 0.4, blur: 2 }}>
+            <Stage environment="city" intensity={0.5} contactShadow={false}>
               <ErrorBoundary setHasError={setError}>
                 <Model url={modelUrl} />
               </ErrorBoundary>
