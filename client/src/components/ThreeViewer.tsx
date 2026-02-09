@@ -1,28 +1,46 @@
 import { Canvas } from "@react-three/fiber";
 import { useGLTF, Stage, PresentationControls, OrbitControls, Environment } from "@react-three/drei";
-import { Suspense, useState, useEffect } from "react";
+import { Suspense, useState, useEffect, useRef, useLayoutEffect } from "react";
 import { Loader2 } from "lucide-react";
+import * as THREE from "three";
 
 interface ModelProps {
   url: string;
+  targetSize?: number;
 }
 
-function Model({ url }: ModelProps) {
-  // Construct the correct URL for model loading
+function Model({ url, targetSize = 2 }: ModelProps) {
   const modelUrl = url.startsWith('http') ? url : (url.startsWith('/') ? url : `/objects/${url}`);
   const { scene } = useGLTF(modelUrl);
-  
-  // Clone scene to avoid mutation issues if reused
   const clonedScene = scene.clone();
+  const groupRef = useRef<THREE.Group>(null);
 
-  return <primitive object={clonedScene} />;
+  useLayoutEffect(() => {
+    const group = groupRef.current;
+    if (!group) return;
+
+    const box = new THREE.Box3().setFromObject(group);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const maxDim = Math.max(size.x, size.y, size.z) || 1;
+    const scale = targetSize / maxDim;
+    group.scale.setScalar(scale);
+  }, [url, targetSize]);
+
+  return (
+    <group ref={groupRef}>
+      <primitive object={clonedScene} />
+    </group>
+  );
 }
 
 interface ThreeViewerProps {
   modelUrl?: string | null;
+  /** Target size for the model's largest dimension (default 2). Tune for view fit. */
+  modelTargetSize?: number;
 }
 
-export function ThreeViewer({ modelUrl }: ThreeViewerProps) {
+export function ThreeViewer({ modelUrl, modelTargetSize = 2 }: ThreeViewerProps) {
   const [error, setError] = useState<boolean>(false);
 
   // Reset error when URL changes
@@ -55,16 +73,19 @@ export function ThreeViewer({ modelUrl }: ThreeViewerProps) {
       }>
         <Canvas dpr={[1, 2]} camera={{ fov: 45 }} className="w-full h-full">
           <color attach="background" args={["#ffffff"]} />
-          
-          <ambientLight intensity={0.6} />
-          <directionalLight position={[5, 5, 5]} intensity={1.5} />
-          
+
+          <ambientLight intensity={0.4} />
+          <hemisphereLight
+            args={["#ffffff", "#444444", 0.8]}
+            position={[0, 50, 0]}
+          />
+
           <PresentationControls speed={1.5} global zoom={0.7} polar={[-0.1, Math.PI / 4]}>
             <ErrorBoundary setHasError={setError}>
-              <Model url={modelUrl} />
+              <Model url={modelUrl} targetSize={modelTargetSize} />
             </ErrorBoundary>
           </PresentationControls>
-          
+
           <OrbitControls 
             makeDefault 
             autoRotate={false} 
