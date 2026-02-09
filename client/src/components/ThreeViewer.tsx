@@ -1,5 +1,5 @@
-import { Canvas } from "@react-three/fiber";
-import { useGLTF, Stage, PresentationControls, OrbitControls, Environment } from "@react-three/drei";
+import { Canvas, useThree } from "@react-three/fiber";
+import { useGLTF, PresentationControls, OrbitControls, Environment } from "@react-three/drei";
 import { Suspense, useState, useEffect, useRef, useLayoutEffect, Component, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import * as THREE from "three";
@@ -16,6 +16,7 @@ function Model({ url, targetSize = 2 }: ModelProps) {
   const { scene } = useGLTF(modelUrl);
   const clonedScene = scene.clone();
   const groupRef = useRef<THREE.Group>(null);
+  const { scene: threeScene } = useThree();
 
   useLayoutEffect(() => {
     const group = groupRef.current;
@@ -28,6 +29,36 @@ function Model({ url, targetSize = 2 }: ModelProps) {
     const scale = targetSize / maxDim;
     group.scale.setScalar(scale);
   }, [url, targetSize]);
+
+  // Fix black PBR materials: ensure envMap and envMapIntensity are set (model may load before Environment)
+  useLayoutEffect(() => {
+    const group = groupRef.current;
+    if (!group) return;
+
+    const applyEnv = () => {
+      const env = threeScene.environment;
+      if (!env) return;
+      group.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || !obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((mat: THREE.Material) => {
+          if ("envMap" in mat) {
+            (mat as THREE.MeshStandardMaterial).envMap = env;
+            (mat as THREE.MeshStandardMaterial).envMapIntensity ??= 1;
+          }
+          // If base color is pure black, give a default so something is visible
+          if ("color" in mat && (mat as THREE.MeshStandardMaterial).color) {
+            const c = (mat as THREE.MeshStandardMaterial).color;
+            if (c.getHex() === 0) c.setHex(0x888888);
+          }
+        });
+      });
+    };
+
+    applyEnv();
+    const id = requestAnimationFrame(applyEnv);
+    return () => cancelAnimationFrame(id);
+  }, [url, threeScene]);
 
   return (
     <group ref={groupRef}>
@@ -141,11 +172,20 @@ export function ThreeViewer({
           }
         >
           {canLoad && (
-            <Canvas dpr={[1, 2]} camera={{ fov: 45 }} className="w-full h-full">
+            <Canvas
+              dpr={[1, 2]}
+              camera={{ fov: 45 }}
+              className="w-full h-full"
+              gl={{
+                outputColorSpace: THREE.SRGBColorSpace,
+                toneMapping: THREE.ACESFilmicToneMapping,
+                toneMappingExposure: 1,
+              }}
+            >
               <color attach="background" args={["#ffffff"]} />
-              <ambientLight intensity={0.6} />
-              <hemisphereLight args={["#ffffff", "#444444", 0.8]} position={[0, 50, 0]} />
-              <directionalLight position={[5, 5, 5]} intensity={1} />
+              <ambientLight intensity={0.9} />
+              <hemisphereLight args={["#ffffff", "#666666", 1.2]} position={[0, 50, 0]} />
+              <directionalLight position={[5, 8, 5]} intensity={2} />
               <Environment preset="studio" />
               <PresentationControls speed={1.5} global zoom={0.7} polar={[-0.1, Math.PI / 4]}>
                 <Model url={modelUrl} targetSize={modelTargetSize} />
