@@ -1,8 +1,10 @@
 import { Canvas } from "@react-three/fiber";
 import { useGLTF, Stage, PresentationControls, OrbitControls, Environment } from "@react-three/drei";
-import { Suspense, useState, useEffect, useRef, useLayoutEffect } from "react";
+import { Suspense, useState, useEffect, useRef, useLayoutEffect, Component, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import * as THREE from "three";
+
+const DEFAULT_MAX_MODEL_BYTES = 80 * 1024 * 1024; // 80MB – avoid loading 100MB+ in browser
 
 interface ModelProps {
   url: string;
@@ -34,19 +36,61 @@ function Model({ url, targetSize = 2 }: ModelProps) {
   );
 }
 
+type SizeState =
+  | { status: "pending" }
+  | { status: "ok" }
+  | { status: "too-large"; bytes: number }
+  | { status: "unknown" };
+
 interface ThreeViewerProps {
   modelUrl?: string | null;
   /** Target size for the model's largest dimension (default 2). Tune for view fit. */
   modelTargetSize?: number;
+  /** Max file size in bytes before refusing to load (default 80MB). Set 0 to disable. */
+  maxModelBytes?: number;
 }
 
-export function ThreeViewer({ modelUrl, modelTargetSize = 2 }: ThreeViewerProps) {
-  const [error, setError] = useState<boolean>(false);
+export function ThreeViewer({
+  modelUrl,
+  modelTargetSize = 2,
+  maxModelBytes = DEFAULT_MAX_MODEL_BYTES,
+}: ThreeViewerProps) {
+  const [loadError, setLoadError] = useState<boolean>(false);
+  const [sizeState, setSizeState] = useState<SizeState>({ status: "pending" });
 
-  // Reset error when URL changes
+  const resolvedUrl = modelUrl
+    ? modelUrl.startsWith("http")
+      ? modelUrl
+      : modelUrl.startsWith("/")
+        ? modelUrl
+        : `/objects/${modelUrl}`
+    : null;
+
   useEffect(() => {
-    setError(false);
+    setLoadError(false);
+    setSizeState({ status: "pending" });
   }, [modelUrl]);
+
+  useEffect(() => {
+    if (!resolvedUrl || maxModelBytes <= 0) {
+      setSizeState({ status: "ok" });
+      return;
+    }
+    const ac = new AbortController();
+    fetch(resolvedUrl, { method: "HEAD", credentials: "include", signal: ac.signal })
+      .then((res) => {
+        const len = res.headers.get("Content-Length");
+        if (len === null) {
+          setSizeState({ status: "unknown" });
+          return;
+        }
+        const bytes = parseInt(len, 10);
+        if (bytes > maxModelBytes) setSizeState({ status: "too-large", bytes });
+        else setSizeState({ status: "ok" });
+      })
+      .catch(() => setSizeState({ status: "unknown" }));
+    return () => ac.abort();
+  }, [resolvedUrl, maxModelBytes]);
 
   if (!modelUrl) {
     return (
@@ -56,57 +100,94 @@ export function ThreeViewer({ modelUrl, modelTargetSize = 2 }: ThreeViewerProps)
     );
   }
 
-  if (error) {
-     return (
-      <div className="w-full h-full flex items-center justify-center bg-white text-red-400">
-        <p className="text-lg font-light">Unable to load 3D model.</p>
+  if (sizeState.status === "too-large") {
+    const mb = (sizeState.bytes / (1024 * 1024)).toFixed(0);
+    const maxMb = (maxModelBytes / (1024 * 1024)).toFixed(0);
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-white text-amber-700">
+        <div className="max-w-md p-6 text-center">
+          <p className="text-lg font-medium">Model too large to load</p>
+          <p className="mt-2 text-sm text-gray-600">
+            This model is about {mb} MB. Very large files can freeze the page or run out of memory. For best results, use models under {maxMb} MB or optimize/compress your file.
+          </p>
+        </div>
       </div>
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-white text-red-600">
+        <div className="max-w-md p-6 text-center">
+          <p className="text-lg font-medium">Unable to load 3D model</p>
+          <p className="mt-2 text-sm text-gray-600">
+            The file may be corrupted, too large for the browser, or the request failed. Try a smaller or re-exported model.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const canLoad = sizeState.status === "ok" || sizeState.status === "unknown";
+
   return (
     <div className="w-full h-full bg-white relative">
-      <Suspense fallback={
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <Loader2 className="w-8 h-8 animate-spin text-black/20" />
-        </div>
-      }>
-        <Canvas dpr={[1, 2]} camera={{ fov: 45 }} className="w-full h-full">
-          <color attach="background" args={["#ffffff"]} />
-
-          <ambientLight intensity={0.6} />
-          <hemisphereLight
-            args={["#ffffff", "#444444", 0.8]}
-            position={[0, 50, 0]}
-          />
-          <directionalLight position={[5, 5, 5]} intensity={1} />
-          <Environment preset="studio" />
-
-          <PresentationControls speed={1.5} global zoom={0.7} polar={[-0.1, Math.PI / 4]}>
-            <ErrorBoundary setHasError={setError}>
-              <Model url={modelUrl} targetSize={modelTargetSize} />
-            </ErrorBoundary>
-          </PresentationControls>
-
-          <OrbitControls 
-            makeDefault 
-            autoRotate={false} 
-            enablePan={false} 
-            minPolarAngle={0} 
-            maxPolarAngle={Math.PI / 1.8}
-          />
-        </Canvas>
-      </Suspense>
+      <ViewerErrorBoundary onError={() => setLoadError(true)}>
+        <Suspense
+          fallback={
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <Loader2 className="w-8 h-8 animate-spin text-black/20" />
+            </div>
+          }
+        >
+          {canLoad && (
+            <Canvas dpr={[1, 2]} camera={{ fov: 45 }} className="w-full h-full">
+              <color attach="background" args={["#ffffff"]} />
+              <ambientLight intensity={0.6} />
+              <hemisphereLight args={["#ffffff", "#444444", 0.8]} position={[0, 50, 0]} />
+              <directionalLight position={[5, 5, 5]} intensity={1} />
+              <Environment preset="studio" />
+              <PresentationControls speed={1.5} global zoom={0.7} polar={[-0.1, Math.PI / 4]}>
+                <Model url={modelUrl} targetSize={modelTargetSize} />
+              </PresentationControls>
+              <OrbitControls
+                makeDefault
+                autoRotate={false}
+                enablePan={false}
+                minPolarAngle={0}
+                maxPolarAngle={Math.PI / 1.8}
+              />
+            </Canvas>
+          )}
+          {sizeState.status === "pending" && (
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <Loader2 className="w-8 h-8 animate-spin text-black/20" />
+            </div>
+          )}
+        </Suspense>
+      </ViewerErrorBoundary>
     </div>
   );
 }
 
-// Simple error boundary for the canvas component
-function ErrorBoundary({ children, setHasError }: { children: React.ReactNode, setHasError: (val: boolean) => void }) {
-  try {
-    return <>{children}</>;
-  } catch (e) {
-    setHasError(true);
-    return null;
+interface ViewerErrorBoundaryProps {
+  children: ReactNode;
+  onError: () => void;
+}
+
+class ViewerErrorBoundary extends Component<ViewerErrorBoundaryProps, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(): void {
+    this.props.onError();
+  }
+
+  render(): ReactNode {
+    if (this.state.hasError) return null;
+    return this.props.children;
   }
 }
