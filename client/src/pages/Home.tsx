@@ -45,7 +45,7 @@ export default function Home() {
              models && models.length > 0 && (
               <div className="flex flex-col items-end gap-2">
                  <span className="text-[10px] uppercase tracking-widest text-gray-400 font-bold mb-1">
-                   Selected Model
+                   Student Work
                  </span>
                  <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -83,7 +83,7 @@ export default function Home() {
       {/* Decorative footer text */}
       <div className="absolute bottom-6 left-6 md:bottom-10 md:left-10 z-10 pointer-events-none opacity-20">
         <p className="text-[10px] uppercase tracking-[0.2em] font-bold">
-          Interactive Archive v1.0
+          Memorial Drive Greenway
         </p>
       </div>
     </div>
