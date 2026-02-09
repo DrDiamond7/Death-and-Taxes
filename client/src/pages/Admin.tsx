@@ -57,7 +57,7 @@ export default function Admin() {
       // 2. Create model record
       // The blueprint serves objects at /objects/:path
       // We need to construct the URL based on the objectPath returned
-      const publicUrl = `/objects/${uploadRes.objectPath}`;
+      const publicUrl = uploadRes.objectPath;
 
       await createModel.mutateAsync({
         name,

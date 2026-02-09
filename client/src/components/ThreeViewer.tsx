@@ -8,7 +8,9 @@ interface ModelProps {
 }
 
 function Model({ url }: ModelProps) {
-  const { scene } = useGLTF(url);
+  // Construct the correct URL for model loading
+  const modelUrl = url.startsWith('http') ? url : (url.startsWith('/') ? url : `/objects/${url}`);
+  const { scene } = useGLTF(modelUrl);
   
   // Clone scene to avoid mutation issues if reused
   const clonedScene = scene.clone();
