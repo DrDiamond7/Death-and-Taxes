@@ -57,7 +57,7 @@ export function ThreeViewer({ modelUrl }: ThreeViewerProps) {
           <color attach="background" args={["#ffffff"]} />
           
           <ambientLight intensity={0.6} />
-          <directionalLight position={[5, 5, 5]} intensity={0.8} />
+          <directionalLight position={[5, 5, 5]} intensity={1.5} />
           
           <PresentationControls speed={1.5} global zoom={0.7} polar={[-0.1, Math.PI / 4]}>
             <ErrorBoundary setHasError={setError}>
