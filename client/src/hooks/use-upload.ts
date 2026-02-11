@@ -67,12 +67,17 @@ export function useUpload(options: UseUploadOptions = {}) {
         headers: {
           "Content-Type": "application/json",
         },
+        credentials: "include",
         body: JSON.stringify({
           name: file.name,
           size: file.size,
           contentType: file.type || "application/octet-stream",
         }),
       });
+
+      if (response.status === 401) {
+        throw new Error("401: You must be logged in to upload models. Please use student login first.");
+      }
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));

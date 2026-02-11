@@ -10,25 +10,43 @@ import { authStorage } from "./storage";
 
 const getOidcConfig = memoize(
   async () => {
+    if (!process.env.REPL_ID) {
+      throw new Error(
+        "Missing required environment variable: REPL_ID. " +
+        "This is required for Replit OAuth authentication."
+      );
+    }
     return await client.discovery(
       new URL(process.env.ISSUER_URL ?? "https://replit.com/oidc"),
-      process.env.REPL_ID!
+      process.env.REPL_ID
     );
   },
   { maxAge: 3600 * 1000 }
 );
 
 export function getSession() {
+  if (!process.env.SESSION_SECRET) {
+    throw new Error(
+      "Missing required environment variable: SESSION_SECRET. " +
+      "This is required for secure session management."
+    );
+  }
+  if (!process.env.DATABASE_URL) {
+    throw new Error(
+      "Missing required environment variable: DATABASE_URL. " +
+      "This is required for session storage."
+    );
+  }
   const sessionTtl = 7 * 24 * 60 * 60 * 1000; // 1 week
   const pgStore = connectPg(session);
   const sessionStore = new pgStore({
     conString: process.env.DATABASE_URL,
-    createTableIfMissing: false,
+    createTableIfMissing: true,
     ttl: sessionTtl,
     tableName: "sessions",
   });
   return session({
-    secret: process.env.SESSION_SECRET!,
+    secret: process.env.SESSION_SECRET,
     store: sessionStore,
     resave: false,
     saveUninitialized: false,
@@ -61,12 +79,13 @@ async function upsertUser(claims: any) {
 }
 
 export async function setupAuth(app: Express) {
-  app.set("trust proxy", 1);
-  app.use(getSession());
-  app.use(passport.initialize());
-  app.use(passport.session());
+  try {
+    app.set("trust proxy", 1);
+    app.use(getSession());
+    app.use(passport.initialize());
+    app.use(passport.session());
 
-  const config = await getOidcConfig();
+    const config = await getOidcConfig();
 
   const verify: VerifyFunction = async (
     tokens: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers,
@@ -103,8 +122,20 @@ export async function setupAuth(app: Express) {
     }
   };
 
-  passport.serializeUser((user: Express.User, cb) => cb(null, user));
-  passport.deserializeUser((user: Express.User, cb) => cb(null, user));
+  passport.serializeUser((user: Express.User, cb) => {
+    try {
+      cb(null, user);
+    } catch (error) {
+      cb(error);
+    }
+  });
+  passport.deserializeUser((user: Express.User, cb) => {
+    try {
+      cb(null, user);
+    } catch (error) {
+      cb(error);
+    }
+  });
 
   app.get("/api/login", (req, res, next) => {
     const domain = getCallbackDomain(req);
@@ -148,6 +179,10 @@ export async function setupAuth(app: Express) {
       );
     });
   });
+  } catch (error) {
+    console.error("Failed to setup authentication:", error);
+    throw error;
+  }
 }
 
 export const isAuthenticated: RequestHandler = async (req, res, next) => {

@@ -11,11 +11,11 @@ export default function About() {
         <div className="flex flex-col md:flex-row gap-10 md:gap-16">
           <div className="md:w-1/2">
             <div className="aspect-[4/3] bg-gray-100 border border-gray-100 flex items-center justify-center overflow-hidden">
-              <img
-                src="https://images.unsplash.com/photo-1503387762-592deb58ef4e?w=800&auto=format"
-                alt="Architectural rendering"
-                className="w-full h-full object-cover"
-                data-testid="img-about"
+              <iframe
+                src="https://example.com/sample.pdf"
+                className="w-full h-full"
+                data-testid="pdf-about"
+                title="Project PDF"
               />
             </div>
           </div>
