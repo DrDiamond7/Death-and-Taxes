@@ -273,6 +273,7 @@ export function ThreeViewer({
   const [sizeState, setSizeState] = useState<SizeState>({ status: "pending" });
   const [modelSize, setModelSize] = useState<THREE.Vector3 | null>(null);
   const [cameraApplied, setCameraApplied] = useState(false);
+  const [fadeIn, setFadeIn] = useState(false);
 
   const prevSiteUrlRef = useRef<string | null>(null);
   const prevModelUrlRef = useRef<string | null>(null);
@@ -288,6 +289,7 @@ export function ThreeViewer({
 
   const handleCameraReady = useCallback(() => {
     setCameraApplied(true);
+    setTimeout(() => setFadeIn(false), 50);
   }, []);
 
   const resolvedUrl = modelUrl
@@ -299,6 +301,8 @@ export function ThreeViewer({
     : null;
 
   useEffect(() => {
+    setFadeIn(true);
+
     if (!skipCameraReset) {
       setLoadError(false);
       setSizeState({ status: "pending" });
@@ -306,6 +310,7 @@ export function ThreeViewer({
       setCameraApplied(false);
     } else {
       setSizeState({ status: "ok" });
+      setTimeout(() => setFadeIn(false), 300);
     }
 
     prevSiteUrlRef.current = siteModelUrl ?? null;
@@ -462,6 +467,10 @@ export function ThreeViewer({
           )}
         </Suspense>
       </ViewerErrorBoundary>
+      <div
+        className="absolute inset-0 bg-[#e8ecf0] pointer-events-none transition-opacity duration-500 ease-out"
+        style={{ opacity: fadeIn ? 1 : 0 }}
+      />
     </div>
   );
 }
