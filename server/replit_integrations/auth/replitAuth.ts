@@ -16,10 +16,13 @@ const getOidcConfig = memoize(
         "This is required for Replit OAuth authentication."
       );
     }
-    return await client.discovery(
+    console.log("Discovering OIDC issuer...");
+    const issuer = await client.discovery(
       new URL(process.env.ISSUER_URL ?? "https://replit.com/oidc"),
       process.env.REPL_ID
     );
+    console.log("Issuer discovered successfully", { issuer_url: issuer.issuer });
+    return issuer;
   },
   { maxAge: 3600 * 1000 }
 );
@@ -101,6 +104,13 @@ export async function setupAuth(app: Express) {
     // Pre-load OIDC config to catch errors early
     const config = await getOidcConfig();
     console.log("OIDC config loaded successfully");
+    console.log("Config type:", typeof config);
+    console.log("Config constructor:", config?.constructor?.name);
+    console.log("Config has client_id?", config?.clientID !== undefined);
+    console.log("Config has authorization_endpoint?", config?.authorization_endpoint !== undefined);
+    if (config) {
+      console.log("Config keys:", Object.keys(config).slice(0, 10));
+    }
 
     const verify: VerifyFunction = async (
       tokens: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers,
@@ -129,6 +139,12 @@ export async function setupAuth(app: Express) {
       const strategyName = `replitauth:${domain}`;
       if (!registeredStrategies.has(strategyName)) {
         try {
+          console.log(`Attempting to create Strategy with options:`, { 
+            strategyName, 
+            callbackURL: `https://${domain}/api/callback`,
+            configExists: !!config,
+            configKeys: config ? Object.keys(config).slice(0, 3) : [] // Log first few keys for debugging
+          });
           const strategy = new Strategy(
             {
               client: config,
@@ -139,11 +155,23 @@ export async function setupAuth(app: Express) {
             },
             verify
           );
-          passport.use(strategy);
+          // Ensure strategy has a name property for passport
+          if (!strategy.name) {
+            (strategy as any).name = strategyName;
+          }
+          console.log(`Strategy created with name: ${strategy.name || strategyName}`);
+          passport.use(strategyName, strategy);
+          console.log(`Strategy object:`, { 
+            hasName: !!strategy.name,
+            strategyName: strategyName 
+          });
           registeredStrategies.add(strategyName);
-          console.log(`Registered strategy for domain: ${domain}`);
+          console.log(`Successfully registered strategy for domain: ${domain}`);
         } catch (error) {
           console.error(`Failed to register strategy for domain ${domain}:`, error);
+          if (error instanceof Error) {
+            console.error(`Strategy error details - Name: ${error.name}, Message: ${error.message}`);
+          }
           throw error;
         }
       }
@@ -169,6 +197,7 @@ export async function setupAuth(app: Express) {
         const domain = getCallbackDomain(req);
         console.log(`Login request from domain: ${domain}`);
         ensureStrategy(domain);
+        console.log(`About to authenticate with strategy: replitauth:${domain}`);
         passport.authenticate(`replitauth:${domain}`, {
           prompt: "login consent",
           scope: ["openid", "email", "profile", "offline_access"],
@@ -179,8 +208,15 @@ export async function setupAuth(app: Express) {
           }
         });
       } catch (error) {
-        console.error("Login route error:", error);
-        res.status(500).json({ message: "Login route error", error: error instanceof Error ? error.message : String(error) });
+        console.error("Login route error (full object):", error);
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorDetails = error instanceof Error ? { name: error.name, message: error.message, stack: error.stack } : error;
+        console.error("Error details:", errorDetails);
+        res.status(500).json({ 
+          message: "Login route error", 
+          error: errorMessage || "Unknown error",
+          details: process.env.NODE_ENV === "development" ? errorDetails : undefined
+        });
       }
     });
 
@@ -191,43 +227,68 @@ export async function setupAuth(app: Express) {
         ensureStrategy(domain);
         passport.authenticate(`replitauth:${domain}`, (err: any, user: any, info: any) => {
           if (err) {
-            console.error("Passport callback error:", err);
-            return res.status(500).json({ message: "Authentication error", error: err.message });
+            console.error("Passport callback error (full object):", err);
+            const errorMsg = err instanceof Error ? err.message : String(err);
+            return res.status(500).json({ message: "Authentication error", error: errorMsg || "Unknown error" });
           }
           if (!user) {
-            console.error("Auth callback: no user returned", info);
+            console.error("Auth callback: no user returned", { info });
             return res.status(401).json({ message: "Authentication failed", info });
           }
           console.log("User authenticated successfully:", { id: user.claims?.sub });
           req.logIn(user, (loginErr) => {
             if (loginErr) {
               console.error("Session login error:", loginErr);
-              return res.status(500).json({ message: "Session error", error: loginErr.message });
+              const errorMsg = loginErr instanceof Error ? loginErr.message : String(loginErr);
+              return res.status(500).json({ message: "Session error", error: errorMsg });
             }
             return res.redirect("/");
           });
         })(req, res, (err) => {
           if (err) {
-            console.error("Passport authenticate error in callback:", err);
-            res.status(500).json({ message: "Callback authentication error", error: err.message });
+            console.error("Passport authenticate middleware error in callback:", err);
+            const errorMsg = err instanceof Error ? err.message : String(err);
+            res.status(500).json({ message: "Callback authentication error", error: errorMsg });
           }
         });
       } catch (error) {
-        console.error("Callback route error:", error);
-        res.status(500).json({ message: "Callback route error", error: error instanceof Error ? error.message : String(error) });
+        console.error("Callback route error (full object):", error);
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorDetails = error instanceof Error ? { name: error.name, message: error.message } : error;
+        console.error("Error details:", errorDetails);
+        res.status(500).json({ 
+          message: "Callback route error", 
+          error: errorMessage || "Unknown error",
+          details: process.env.NODE_ENV === "development" ? errorDetails : undefined
+        });
       }
     });
 
     app.get("/api/logout", (req, res) => {
-      const domain = getCallbackDomain(req);
-      req.logout(() => {
-        res.redirect(
-          client.buildEndSessionUrl(config, {
-            client_id: process.env.REPL_ID!,
-            post_logout_redirect_uri: `https://${domain}`,
-          }).href
-        );
-      });
+      try {
+        const domain = getCallbackDomain(req);
+        console.log(`Logout request from domain: ${domain}`);
+        req.logout((err) => {
+          if (err) {
+            console.error("Logout error:", err);
+            return res.status(500).json({ message: "Logout error", error: err instanceof Error ? err.message : String(err) });
+          }
+          try {
+            res.redirect(
+              client.buildEndSessionUrl(config, {
+                client_id: process.env.REPL_ID!,
+                post_logout_redirect_uri: `https://${domain}`,
+              }).href
+            );
+          } catch (error) {
+            console.error("Error building end session URL:", error);
+            res.status(500).json({ message: "Logout redirect error" });
+          }
+        });
+      } catch (error) {
+        console.error("Logout route error:", error);
+        res.status(500).json({ message: "Logout error" });
+      }
     });
   } catch (error) {
     console.error("Failed to setup authentication:", error);
