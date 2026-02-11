@@ -91,10 +91,15 @@ export async function setupAuth(app: Express) {
     tokens: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers,
     verified: passport.AuthenticateCallback
   ) => {
-    const user = {};
-    updateUserSession(user, tokens);
-    await upsertUser(tokens.claims());
-    verified(null, user);
+    try {
+      const user = {};
+      updateUserSession(user, tokens);
+      await upsertUser(tokens.claims());
+      verified(null, user);
+    } catch (error) {
+      console.error("Verify callback error:", error);
+      verified(error as any);
+    }
   };
 
   // Keep track of registered strategies
@@ -108,18 +113,21 @@ export async function setupAuth(app: Express) {
   const ensureStrategy = (domain: string) => {
     const strategyName = `replitauth:${domain}`;
     if (!registeredStrategies.has(strategyName)) {
-      const strategy = new Strategy(
-        {
-          client: config,
-          params: {
-            scope: "openid email profile offline_access",
+      try {
+        const strategy = new Strategy(
+          {
+            client: config,
+            callbackURL: `https://${domain}/api/callback`,
           },
-          callbackURL: `https://${domain}/api/callback`,
-        },
-        verify
-      );
-      passport.use(strategy);
-      registeredStrategies.add(strategyName);
+          verify
+        );
+        passport.use(strategy);
+        registeredStrategies.add(strategyName);
+        console.log(`Registered strategy for domain: ${domain}`);
+      } catch (error) {
+        console.error(`Failed to register strategy for domain ${domain}:`, error);
+        throw error;
+      }
     }
   };
 
@@ -139,34 +147,47 @@ export async function setupAuth(app: Express) {
   });
 
   app.get("/api/login", (req, res, next) => {
-    const domain = getCallbackDomain(req);
-    ensureStrategy(domain);
-    passport.authenticate(`replitauth:${domain}`, {
-      prompt: "login consent",
-      scope: ["openid", "email", "profile", "offline_access"],
-    })(req, res, next);
+    try {
+      const domain = getCallbackDomain(req);
+      console.log(`Login request from domain: ${domain}`);
+      ensureStrategy(domain);
+      passport.authenticate(`replitauth:${domain}`, {
+        prompt: "login consent",
+        scope: ["openid", "email", "profile", "offline_access"],
+      })(req, res, next);
+    } catch (error) {
+      console.error("Login route error:", error);
+      throw error;
+    }
   });
 
   app.get("/api/callback", (req, res, next) => {
-    const domain = getCallbackDomain(req);
-    ensureStrategy(domain);
-    passport.authenticate(`replitauth:${domain}`, (err: any, user: any, info: any) => {
-      if (err) {
-        console.error("Auth callback error:", err);
-        return res.redirect("/api/login");
-      }
-      if (!user) {
-        console.error("Auth callback: no user returned", info);
-        return res.redirect("/api/login");
-      }
-      req.logIn(user, (loginErr) => {
-        if (loginErr) {
-          console.error("Session login error:", loginErr);
-          return res.redirect("/api/login");
+    try {
+      const domain = getCallbackDomain(req);
+      console.log(`Callback request from domain: ${domain}`, { query: req.query });
+      ensureStrategy(domain);
+      passport.authenticate(`replitauth:${domain}`, (err: any, user: any, info: any) => {
+        if (err) {
+          console.error("Passport callback error:", err);
+          return res.status(500).json({ message: "Authentication error", error: err.message });
         }
-        return res.redirect("/");
-      });
-    })(req, res, next);
+        if (!user) {
+          console.error("Auth callback: no user returned", info);
+          return res.status(401).json({ message: "Authentication failed", info });
+        }
+        console.log("User authenticated successfully:", { id: user.claims?.sub });
+        req.logIn(user, (loginErr) => {
+          if (loginErr) {
+            console.error("Session login error:", loginErr);
+            return res.status(500).json({ message: "Session error", error: loginErr.message });
+          }
+          return res.redirect("/");
+        });
+      })(req, res, next);
+    } catch (error) {
+      console.error("Callback route error:", error);
+      throw error;
+    }
   });
 
   app.get("/api/logout", (req, res) => {
@@ -189,7 +210,7 @@ export async function setupAuth(app: Express) {
 export const isAuthenticated: RequestHandler = async (req, res, next) => {
   const user = req.user as any;
 
-  if (!req.isAuthenticated() || !user.expires_at) {
+  if (!req.isAuthenticated() || !user || !user.expires_at) {
     return res.status(401).json({ message: "Unauthorized" });
   }
 
