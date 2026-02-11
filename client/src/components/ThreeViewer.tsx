@@ -37,6 +37,13 @@ function Model({ url, targetSize = 2 }: ModelProps) {
     const maxDim = Math.max(_size.x, _size.y, _size.z) || 1;
     const scale = targetSize / maxDim;
     group.scale.setScalar(scale);
+    
+    // Position at origin
+    const center = new THREE.Vector3();
+    _box.getCenter(center);
+    group.position.x = -center.x * scale;
+    group.position.y = -_box.min.y * scale; // Keep it on ground
+    group.position.z = -center.z * scale;
 
     group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {

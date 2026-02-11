@@ -33,58 +33,38 @@ export default function Home() {
         <ThreeViewer modelUrl={selectedModel?.url || null} />
       </div>
 
-      {/* Bottom Right Controls */}
-      <div className="absolute bottom-0 right-0 p-6 md:p-10 z-50 pointer-events-none w-full flex justify-end">
-        <div className="pointer-events-auto flex items-center gap-4">
-           {isLoading ? (
-             <div className="flex items-center gap-2 text-sm font-medium text-gray-400">
-               <Loader2 className="h-4 w-4 animate-spin" />
-               Loading Assets...
-             </div>
-           ) : (
-             models && models.length > 0 && (
-              <div className="flex flex-col items-end gap-2">
-                 <span className="text-[10px] uppercase tracking-widest text-gray-400 font-bold mb-1">
-                   Student Work
-                 </span>
-                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button className="flex items-center gap-3 px-6 py-3 bg-white border border-gray-200 shadow-sm hover:border-black transition-colors min-w-[240px] justify-between group">
-                      <span className="font-bold text-sm truncate max-w-[180px]">
-                        {selectedModel?.name || "Select a Model"}
-                      </span>
-                      <ChevronDown className="h-4 w-4 text-gray-400 group-hover:text-black transition-colors" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-[240px] p-0 bg-white border-gray-200 shadow-xl rounded-none">
-                    {models.map((model) => (
-                      <DropdownMenuItem 
-                        key={model.id}
-                        onClick={() => setSelectedModelId(model.id)}
-                        className="px-6 py-3 text-sm font-medium cursor-pointer hover:bg-gray-50 rounded-none focus:bg-black focus:text-white"
-                      >
-                        {model.name}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-             )
-           )}
-
-           {!isLoading && (!models || models.length === 0) && (
-              <div className="bg-gray-50 px-4 py-2 text-sm text-gray-500 border">
-                No models available. Login to upload.
-              </div>
-           )}
+      {/* Bottom Left Controls */}
+      <div className="absolute bottom-10 left-10 z-50 flex items-end gap-6 pointer-events-none">
+        <div className="pointer-events-auto">
+          {isLoading ? (
+            <div className="flex items-center gap-2 text-[10px] uppercase tracking-widest text-gray-400 font-bold">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Loading...
+            </div>
+          ) : (
+            models && models.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] font-bold text-gray-500 hover:text-black transition-colors">
+                    {selectedModel?.name || "Student Work"}
+                    <ChevronDown className="h-3 w-3 opacity-50" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="min-w-[160px] p-0 bg-white/90 backdrop-blur-sm border-none shadow-sm rounded-none">
+                  {models.map((model) => (
+                    <DropdownMenuItem 
+                      key={model.id}
+                      onClick={() => setSelectedModelId(model.id)}
+                      className="px-4 py-2 text-[10px] uppercase tracking-widest cursor-pointer hover:bg-black hover:text-white rounded-none focus:bg-black focus:text-white"
+                    >
+                      {model.name}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )
+          )}
         </div>
-      </div>
-
-      {/* Decorative footer text */}
-      <div className="absolute bottom-6 left-6 md:bottom-10 md:left-10 z-10 pointer-events-none opacity-20">
-        <p className="text-[10px] uppercase tracking-[0.2em] font-bold">
-          Memorial Drive Greenway
-        </p>
       </div>
     </div>
   );
