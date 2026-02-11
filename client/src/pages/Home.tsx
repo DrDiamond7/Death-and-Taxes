@@ -3,23 +3,19 @@ import { ThreeViewer, type CameraState } from "@/components/ThreeViewer";
 import { Header } from "@/components/Header";
 import { useModels } from "@/hooks/use-models";
 import { useAuth } from "@/hooks/use-auth";
-import { Loader2, ChevronDown, Camera } from "lucide-react";
+import { Loader2, ChevronUp, Camera } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 
 export default function Home() {
   const { data: models, isLoading } = useModels();
   const { user } = useAuth();
   const [selectedModelId, setSelectedModelId] = useState<number | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const cameraStateRef = useRef<CameraState | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const { toast } = useToast();
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (models && models.length > 0 && selectedModelId === null) {
@@ -27,6 +23,17 @@ export default function Home() {
       setSelectedModelId(defaultModel ? defaultModel.id : models[0].id);
     }
   }, [models, selectedModelId]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleClick = (e: MouseEvent) => {
+      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [menuOpen]);
 
   const selectedModel = models?.find((m: any) => m.id === selectedModelId);
 
@@ -87,63 +94,68 @@ export default function Home() {
       </div>
 
       <div className="absolute bottom-0 left-0 p-6 md:p-10 z-50 pointer-events-none">
-        <div className="pointer-events-auto flex items-center gap-4 bg-white/80 backdrop-blur-sm px-4 py-2.5 rounded-md">
+        <div
+          ref={panelRef}
+          className="pointer-events-auto bg-white/80 backdrop-blur-sm rounded-md px-4 py-2.5 transition-all duration-200"
+        >
           {isLoading ? (
             <div className="flex items-center gap-2 text-sm text-gray-400">
               <Loader2 className="h-3 w-3 animate-spin" />
             </div>
           ) : (
             models && models.length > 0 && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
+              <div>
+                {menuOpen && (
+                  <div className="pb-2 mb-2 border-b border-black/10">
+                    {models.map((model: any) => (
+                      <button
+                        key={model.id}
+                        data-testid={`menu-item-model-${model.id}`}
+                        onClick={() => {
+                          setSelectedModelId(model.id);
+                          setMenuOpen(false);
+                        }}
+                        className={`block w-full text-left text-sm py-1 cursor-pointer lowercase tracking-wide transition-colors ${
+                          model.id === selectedModelId
+                            ? "text-black font-medium"
+                            : "text-black/40 hover:text-black"
+                        }`}
+                      >
+                        {model.name.toLowerCase()}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="flex items-center gap-4">
                   <button
                     data-testid="button-model-selector"
+                    onClick={() => setMenuOpen(!menuOpen)}
                     className="flex items-center gap-2 text-sm text-black/70 hover:text-black transition-colors lowercase tracking-wide font-medium group"
                   >
                     <span className="truncate max-w-[200px]">
                       {selectedModel?.name?.toLowerCase() || "select model"}
                     </span>
-                    <ChevronDown className="h-3 w-3 opacity-60 group-hover:opacity-100 transition-opacity" />
+                    <ChevronUp className={`h-3 w-3 opacity-60 group-hover:opacity-100 transition-all ${menuOpen ? "" : "rotate-180"}`} />
                   </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="start"
-                  side="top"
-                  className="min-w-[160px] p-2 bg-white/80 backdrop-blur-sm border-none shadow-none rounded-md"
-                >
-                  {models.map((model: any) => (
-                    <DropdownMenuItem
-                      key={model.id}
-                      data-testid={`menu-item-model-${model.id}`}
-                      onClick={() => setSelectedModelId(model.id)}
-                      className={`px-0 py-1 text-sm cursor-pointer lowercase tracking-wide bg-transparent hover:bg-transparent focus:bg-transparent ${
-                        model.id === selectedModelId
-                          ? "text-black font-medium"
-                          : "text-black/50 hover:text-black"
-                      }`}
+                  {user && selectedModelId && (
+                    <button
+                      data-testid="button-save-camera-view"
+                      onClick={handleSaveView}
+                      disabled={isSaving}
+                      className="flex items-center gap-1.5 text-xs text-black/40 hover:text-black transition-colors lowercase tracking-wide"
+                      title="Save current camera view as default for this model"
                     >
-                      {model.name.toLowerCase()}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
+                      {isSaving ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Camera className="h-3 w-3" />
+                      )}
+                      <span>save view</span>
+                    </button>
+                  )}
+                </div>
+              </div>
             )
-          )}
-          {user && selectedModelId && (
-            <button
-              data-testid="button-save-camera-view"
-              onClick={handleSaveView}
-              disabled={isSaving}
-              className="flex items-center gap-1.5 text-xs text-black/40 hover:text-black transition-colors lowercase tracking-wide"
-              title="Save current camera view as default for this model"
-            >
-              {isSaving ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <Camera className="h-3 w-3" />
-              )}
-              <span>save view</span>
-            </button>
           )}
         </div>
       </div>
