@@ -87,7 +87,7 @@ export default function Home() {
       </div>
 
       <div className="absolute bottom-0 left-0 p-6 md:p-10 z-50 pointer-events-none">
-        <div className="pointer-events-auto flex items-center gap-4" style={{ textShadow: "0 0 8px rgba(255,255,255,0.9), 0 0 16px rgba(255,255,255,0.6)" }}>
+        <div className="pointer-events-auto flex items-center gap-4 bg-white/80 backdrop-blur-sm px-4 py-2.5 rounded-md">
           {isLoading ? (
             <div className="flex items-center gap-2 text-sm text-gray-400">
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -121,7 +121,6 @@ export default function Home() {
                           ? "text-black font-medium"
                           : "text-black/50 hover:text-black"
                       }`}
-                      style={{ textShadow: "0 0 8px rgba(255,255,255,0.9), 0 0 16px rgba(255,255,255,0.6)" }}
                     >
                       {model.name.toLowerCase()}
                     </DropdownMenuItem>
