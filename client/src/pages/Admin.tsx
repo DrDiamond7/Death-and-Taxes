@@ -230,7 +230,7 @@ export default function Admin() {
                     <SelectTrigger className="border-gray-200 rounded-none h-12" data-testid="select-category">
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className="bg-white border border-gray-200">
                       <SelectItem value="standard">Standard</SelectItem>
                       <SelectItem value="default_model">Default Model</SelectItem>
                       <SelectItem value="display_within_site">Display Within Site</SelectItem>
@@ -369,7 +369,7 @@ export default function Admin() {
                       <SelectTrigger className="h-8 text-xs border-gray-200 rounded-none" data-testid={`select-category-${model.id}`}>
                         <SelectValue />
                       </SelectTrigger>
-                      <SelectContent>
+                      <SelectContent className="bg-white border border-gray-200">
                         <SelectItem value="standard">Standard</SelectItem>
                         <SelectItem value="default_model">Default Model</SelectItem>
                         <SelectItem value="display_within_site">Display Within Site</SelectItem>
