@@ -109,7 +109,7 @@ export default function Home() {
                 <DropdownMenuContent
                   align="start"
                   side="top"
-                  className="min-w-[160px] p-0 bg-transparent border-none shadow-none"
+                  className="min-w-[160px] p-2 bg-white/80 backdrop-blur-sm border-none shadow-none rounded-md"
                 >
                   {models.map((model: any) => (
                     <DropdownMenuItem
