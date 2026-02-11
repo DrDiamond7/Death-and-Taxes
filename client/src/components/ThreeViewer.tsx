@@ -6,7 +6,7 @@ if (typeof useGLTF.setDecoderPath === "function") {
   useGLTF.setDecoderPath(DRACO_DECODER_PATH);
 }
 
-import { Suspense, useState, useEffect, useRef, useLayoutEffect, Component, type ReactNode } from "react";
+import { Suspense, useState, useEffect, useRef, useLayoutEffect, useCallback, Component, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import * as THREE from "three";
 
@@ -14,18 +14,18 @@ const DEFAULT_MAX_MODEL_BYTES = 0;
 
 interface ModelProps {
   url: string;
-  targetSize?: number;
+  onBoundsReady?: (size: THREE.Vector3) => void;
 }
 
 const _box = new THREE.Box3();
 const _size = new THREE.Vector3();
 const _center = new THREE.Vector3();
 
-function Model({ url, targetSize = 3 }: ModelProps) {
+function Model({ url, onBoundsReady }: ModelProps) {
   const modelUrl = url.startsWith('http') ? url : (url.startsWith('/') ? url : `/objects/${url}`);
   const { scene } = useGLTF(modelUrl, true);
   const groupRef = useRef<THREE.Group>(null);
-  const { camera, scene: threeScene } = useThree();
+  const { scene: threeScene } = useThree();
 
   useLayoutEffect(() => {
     const group = groupRef.current;
@@ -38,15 +38,7 @@ function Model({ url, targetSize = 3 }: ModelProps) {
     _box.getSize(_size);
     _box.getCenter(_center);
 
-    const maxDim = Math.max(_size.x, _size.y, _size.z) || 1;
-    const scale = targetSize / maxDim;
-    group.scale.setScalar(scale);
-
-    group.position.set(
-      -_center.x * scale,
-      -_center.y * scale + (_size.y * scale * 0.1),
-      -_center.z * scale
-    );
+    group.position.set(-_center.x, -_center.y + _size.y * 0.1, -_center.z);
 
     group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
@@ -54,7 +46,9 @@ function Model({ url, targetSize = 3 }: ModelProps) {
         obj.receiveShadow = true;
       }
     });
-  }, [url, targetSize]);
+
+    onBoundsReady?.(new THREE.Vector3(_size.x, _size.y, _size.z));
+  }, [url, onBoundsReady]);
 
   useLayoutEffect(() => {
     const group = groupRef.current;
@@ -94,10 +88,10 @@ function Model({ url, targetSize = 3 }: ModelProps) {
 interface CombinedModelProps {
   siteUrl: string;
   modelUrl: string;
-  targetSize?: number;
+  onBoundsReady?: (size: THREE.Vector3) => void;
 }
 
-function CombinedModel({ siteUrl, modelUrl, targetSize = 3 }: CombinedModelProps) {
+function CombinedModel({ siteUrl, modelUrl, onBoundsReady }: CombinedModelProps) {
   const resolvedSite = siteUrl.startsWith('http') ? siteUrl : (siteUrl.startsWith('/') ? siteUrl : `/objects/${siteUrl}`);
   const resolvedModel = modelUrl.startsWith('http') ? modelUrl : (modelUrl.startsWith('/') ? modelUrl : `/objects/${modelUrl}`);
   const siteGltf = useGLTF(resolvedSite, true);
@@ -116,15 +110,7 @@ function CombinedModel({ siteUrl, modelUrl, targetSize = 3 }: CombinedModelProps
     _box.getSize(_size);
     _box.getCenter(_center);
 
-    const maxDim = Math.max(_size.x, _size.y, _size.z) || 1;
-    const scale = targetSize / maxDim;
-    group.scale.setScalar(scale);
-
-    group.position.set(
-      -_center.x * scale,
-      -_center.y * scale + (_size.y * scale * 0.1),
-      -_center.z * scale
-    );
+    group.position.set(-_center.x, -_center.y + _size.y * 0.1, -_center.z);
 
     group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
@@ -132,7 +118,9 @@ function CombinedModel({ siteUrl, modelUrl, targetSize = 3 }: CombinedModelProps
         obj.receiveShadow = true;
       }
     });
-  }, [siteUrl, modelUrl, targetSize]);
+
+    onBoundsReady?.(new THREE.Vector3(_size.x, _size.y, _size.z));
+  }, [siteUrl, modelUrl, onBoundsReady]);
 
   useLayoutEffect(() => {
     const group = groupRef.current;
@@ -170,6 +158,28 @@ function CombinedModel({ siteUrl, modelUrl, targetSize = 3 }: CombinedModelProps
   );
 }
 
+function AutoFitCamera({ modelSize }: { modelSize: THREE.Vector3 }) {
+  const { camera } = useThree();
+
+  useLayoutEffect(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+
+    const maxDim = Math.max(modelSize.x, modelSize.y, modelSize.z);
+    if (maxDim === 0) return;
+
+    const fov = camera.fov * (Math.PI / 180);
+    const dist = (maxDim / 2) / Math.tan(fov / 2) * 1.6;
+
+    camera.position.set(dist * 0.7, dist * 0.5, dist * 0.7);
+    camera.near = maxDim * 0.001;
+    camera.far = maxDim * 100;
+    camera.updateProjectionMatrix();
+    camera.lookAt(0, 0, 0);
+  }, [modelSize, camera]);
+
+  return null;
+}
+
 type SizeState =
   | { status: "pending" }
   | { status: "ok" }
@@ -179,18 +189,21 @@ type SizeState =
 interface ThreeViewerProps {
   modelUrl?: string | null;
   siteModelUrl?: string | null;
-  modelTargetSize?: number;
   maxModelBytes?: number;
 }
 
 export function ThreeViewer({
   modelUrl,
   siteModelUrl,
-  modelTargetSize = 3,
   maxModelBytes = DEFAULT_MAX_MODEL_BYTES,
 }: ThreeViewerProps) {
   const [loadError, setLoadError] = useState<boolean>(false);
   const [sizeState, setSizeState] = useState<SizeState>({ status: "pending" });
+  const [modelSize, setModelSize] = useState<THREE.Vector3 | null>(null);
+
+  const handleBoundsReady = useCallback((size: THREE.Vector3) => {
+    setModelSize(size);
+  }, []);
 
   const resolvedUrl = modelUrl
     ? modelUrl.startsWith("http")
@@ -203,6 +216,7 @@ export function ThreeViewer({
   useEffect(() => {
     setLoadError(false);
     setSizeState({ status: "pending" });
+    setModelSize(null);
   }, [modelUrl]);
 
   useEffect(() => {
@@ -310,10 +324,11 @@ export function ThreeViewer({
               />
               <Environment preset="city" />
               {siteModelUrl && modelUrl !== siteModelUrl ? (
-                <CombinedModel siteUrl={siteModelUrl} modelUrl={modelUrl} targetSize={modelTargetSize} />
+                <CombinedModel siteUrl={siteModelUrl} modelUrl={modelUrl} onBoundsReady={handleBoundsReady} />
               ) : (
-                <Model url={modelUrl} targetSize={modelTargetSize} />
+                <Model url={modelUrl} onBoundsReady={handleBoundsReady} />
               )}
+              {modelSize && <AutoFitCamera modelSize={modelSize} />}
               <OrbitControls
                 makeDefault
                 autoRotate={false}
@@ -322,15 +337,14 @@ export function ThreeViewer({
                 dampingFactor={0.1}
                 panSpeed={0.5}
                 rotateSpeed={0.5}
-                zoomSpeed={0.8}
+                zoomSpeed={modelSize ? Math.max(0.5, Math.min(3, Math.max(modelSize.x, modelSize.y, modelSize.z) / 5)) : 0.8}
                 minPolarAngle={0.1}
                 maxPolarAngle={Math.PI / 1.8}
-                minDistance={0.5}
-                maxDistance={50}
+                minDistance={modelSize ? Math.max(modelSize.x, modelSize.y, modelSize.z) * 0.05 : 0.5}
+                maxDistance={modelSize ? Math.max(modelSize.x, modelSize.y, modelSize.z) * 10 : 50}
                 screenSpacePanning={true}
                 enableZoom={true}
               />
-              <gridHelper args={[20, 20, "#d0d0d0", "#e0e0e0"]} />
             </Canvas>
           )}
           {sizeState.status === "pending" && (
