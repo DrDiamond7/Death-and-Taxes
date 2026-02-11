@@ -1,8 +1,11 @@
-import { useState, useEffect } from "react";
-import { ThreeViewer } from "@/components/ThreeViewer";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { ThreeViewer, type CameraState } from "@/components/ThreeViewer";
 import { Header } from "@/components/Header";
 import { useModels } from "@/hooks/use-models";
-import { Loader2, ChevronDown } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { Loader2, ChevronDown, Camera } from "lucide-react";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,7 +15,11 @@ import {
 
 export default function Home() {
   const { data: models, isLoading } = useModels();
+  const { user } = useAuth();
   const [selectedModelId, setSelectedModelId] = useState<number | null>(null);
+  const cameraStateRef = useRef<CameraState | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const { toast } = useToast();
 
   useEffect(() => {
     if (models && models.length > 0 && selectedModelId === null) {
@@ -26,6 +33,43 @@ export default function Home() {
   const siteModel = models?.find((m: any) => m.category === "site");
   const showSite = selectedModel?.category === "display_within_site" && siteModel;
 
+  const savedCamera: CameraState | null = selectedModel?.cameraPosX != null
+    ? {
+        posX: selectedModel.cameraPosX,
+        posY: selectedModel.cameraPosY,
+        posZ: selectedModel.cameraPosZ,
+        targetX: selectedModel.cameraTargetX ?? 0,
+        targetY: selectedModel.cameraTargetY ?? 0,
+        targetZ: selectedModel.cameraTargetZ ?? 0,
+      }
+    : null;
+
+  const handleCameraStateChange = useCallback((state: CameraState) => {
+    cameraStateRef.current = state;
+  }, []);
+
+  const handleSaveView = async () => {
+    if (!selectedModelId || !cameraStateRef.current) return;
+    setIsSaving(true);
+    try {
+      const cam = cameraStateRef.current;
+      await apiRequest("PATCH", `/api/models/${selectedModelId}`, {
+        cameraPosX: cam.posX,
+        cameraPosY: cam.posY,
+        cameraPosZ: cam.posZ,
+        cameraTargetX: cam.targetX,
+        cameraTargetY: cam.targetY,
+        cameraTargetZ: cam.targetZ,
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/models"] });
+      toast({ title: "Camera view saved" });
+    } catch {
+      toast({ title: "Failed to save view", variant: "destructive" });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return (
     <div className="w-full h-screen relative bg-[#e8ecf0] overflow-hidden flex flex-col">
       <Header
@@ -37,11 +81,13 @@ export default function Home() {
         <ThreeViewer
           modelUrl={selectedModel?.url || null}
           siteModelUrl={showSite ? siteModel?.url : undefined}
+          savedCamera={savedCamera}
+          onCameraStateChange={user ? handleCameraStateChange : undefined}
         />
       </div>
 
       <div className="absolute bottom-0 left-0 p-6 md:p-10 z-50 pointer-events-none">
-        <div className="pointer-events-auto">
+        <div className="pointer-events-auto flex items-center gap-4">
           {isLoading ? (
             <div className="flex items-center gap-2 text-sm text-gray-400">
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -82,6 +128,22 @@ export default function Home() {
                 </DropdownMenuContent>
               </DropdownMenu>
             )
+          )}
+          {user && selectedModelId && (
+            <button
+              data-testid="button-save-camera-view"
+              onClick={handleSaveView}
+              disabled={isSaving}
+              className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-black transition-colors lowercase tracking-wide"
+              title="Save current camera view as default for this model"
+            >
+              {isSaving ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Camera className="h-3 w-3" />
+              )}
+              <span>save view</span>
+            </button>
           )}
         </div>
       </div>

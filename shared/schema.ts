@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, varchar, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, varchar, integer, doublePrecision } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { users } from "./models/auth";
@@ -16,6 +16,12 @@ export const models = pgTable("models", {
   category: text("category").default("standard").notNull(),
   uploadedBy: varchar("uploaded_by").references(() => users.id),
   createdAt: timestamp("created_at").defaultNow(),
+  cameraPosX: doublePrecision("camera_pos_x"),
+  cameraPosY: doublePrecision("camera_pos_y"),
+  cameraPosZ: doublePrecision("camera_pos_z"),
+  cameraTargetX: doublePrecision("camera_target_x"),
+  cameraTargetY: doublePrecision("camera_target_y"),
+  cameraTargetZ: doublePrecision("camera_target_z"),
 });
 
 export const insertModelSchema = createInsertSchema(models).omit({ 

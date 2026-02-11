@@ -158,24 +158,82 @@ function CombinedModel({ siteUrl, modelUrl, onBoundsReady }: CombinedModelProps)
   );
 }
 
-function AutoFitCamera({ modelSize }: { modelSize: THREE.Vector3 }) {
-  const { camera } = useThree();
+export interface CameraState {
+  posX: number;
+  posY: number;
+  posZ: number;
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+}
 
-  useLayoutEffect(() => {
+interface AutoFitCameraProps {
+  modelSize: THREE.Vector3;
+  savedCamera?: CameraState | null;
+  onCameraReady?: () => void;
+}
+
+function AutoFitCamera({ modelSize, savedCamera, onCameraReady }: AutoFitCameraProps) {
+  const { camera, controls } = useThree();
+  const applied = useRef(false);
+
+  useEffect(() => {
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    if (applied.current) return;
 
     const maxDim = Math.max(modelSize.x, modelSize.y, modelSize.z);
     if (maxDim === 0) return;
 
-    const fov = camera.fov * (Math.PI / 180);
-    const dist = (maxDim / 2) / Math.tan(fov / 2) * 1.6;
-
-    camera.position.set(dist * 0.7, dist * 0.5, dist * 0.7);
     camera.near = maxDim * 0.001;
     camera.far = maxDim * 100;
-    camera.updateProjectionMatrix();
-    camera.lookAt(0, 0, 0);
-  }, [modelSize, camera]);
+
+    if (savedCamera) {
+      camera.position.set(savedCamera.posX, savedCamera.posY, savedCamera.posZ);
+      camera.updateProjectionMatrix();
+
+      const orbitControls = controls as any;
+      if (orbitControls?.target) {
+        orbitControls.target.set(savedCamera.targetX, savedCamera.targetY, savedCamera.targetZ);
+        orbitControls.update();
+      }
+    } else {
+      const fov = camera.fov * (Math.PI / 180);
+      const dist = (maxDim / 2) / Math.tan(fov / 2) * 1.6;
+      camera.position.set(dist * 0.7, dist * 0.5, dist * 0.7);
+      camera.updateProjectionMatrix();
+
+      const orbitControls = controls as any;
+      if (orbitControls?.target) {
+        orbitControls.target.set(0, 0, 0);
+        orbitControls.update();
+      }
+    }
+
+    applied.current = true;
+    onCameraReady?.();
+  }, [modelSize, savedCamera, camera, controls, onCameraReady]);
+
+  return null;
+}
+
+function CameraStateReporter({ onCameraState }: { onCameraState: (state: CameraState) => void }) {
+  const { camera, controls } = useThree();
+
+  useEffect(() => {
+    const report = () => {
+      const target = (controls as any)?.target;
+      onCameraState({
+        posX: camera.position.x,
+        posY: camera.position.y,
+        posZ: camera.position.z,
+        targetX: target?.x ?? 0,
+        targetY: target?.y ?? 0,
+        targetZ: target?.z ?? 0,
+      });
+    };
+    const interval = setInterval(report, 500);
+    return () => clearInterval(interval);
+  }, [camera, controls, onCameraState]);
 
   return null;
 }
@@ -190,19 +248,28 @@ interface ThreeViewerProps {
   modelUrl?: string | null;
   siteModelUrl?: string | null;
   maxModelBytes?: number;
+  savedCamera?: CameraState | null;
+  onCameraStateChange?: (state: CameraState) => void;
 }
 
 export function ThreeViewer({
   modelUrl,
   siteModelUrl,
   maxModelBytes = DEFAULT_MAX_MODEL_BYTES,
+  savedCamera,
+  onCameraStateChange,
 }: ThreeViewerProps) {
   const [loadError, setLoadError] = useState<boolean>(false);
   const [sizeState, setSizeState] = useState<SizeState>({ status: "pending" });
   const [modelSize, setModelSize] = useState<THREE.Vector3 | null>(null);
+  const [cameraApplied, setCameraApplied] = useState(false);
 
   const handleBoundsReady = useCallback((size: THREE.Vector3) => {
     setModelSize(size);
+  }, []);
+
+  const handleCameraReady = useCallback(() => {
+    setCameraApplied(true);
   }, []);
 
   const resolvedUrl = modelUrl
@@ -217,6 +284,7 @@ export function ThreeViewer({
     setLoadError(false);
     setSizeState({ status: "pending" });
     setModelSize(null);
+    setCameraApplied(false);
   }, [modelUrl]);
 
   useEffect(() => {
@@ -328,7 +396,8 @@ export function ThreeViewer({
               ) : (
                 <Model url={modelUrl} onBoundsReady={handleBoundsReady} />
               )}
-              {modelSize && <AutoFitCamera modelSize={modelSize} />}
+              {modelSize && <AutoFitCamera modelSize={modelSize} savedCamera={savedCamera} onCameraReady={handleCameraReady} />}
+              {cameraApplied && onCameraStateChange && <CameraStateReporter onCameraState={onCameraStateChange} />}
               <OrbitControls
                 makeDefault
                 autoRotate={false}
