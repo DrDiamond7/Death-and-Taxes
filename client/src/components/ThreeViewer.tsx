@@ -12,18 +12,50 @@ import * as THREE from "three";
 
 const DEFAULT_MAX_MODEL_BYTES = 0;
 
+const _box = new THREE.Box3();
+const _size = new THREE.Vector3();
+const _center = new THREE.Vector3();
+
+function resolveUrl(url: string): string {
+  return url.startsWith("http") ? url : url.startsWith("/") ? url : `/objects/${url}`;
+}
+
+function applyEnvToGroup(group: THREE.Group, threeScene: THREE.Scene) {
+  const env = threeScene.environment;
+  if (!env) return;
+  group.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    mats.forEach((mat: THREE.Material) => {
+      if ("envMap" in mat) {
+        (mat as THREE.MeshStandardMaterial).envMap = env;
+        (mat as THREE.MeshStandardMaterial).envMapIntensity ??= 0.7;
+      }
+      if ("color" in mat && (mat as THREE.MeshStandardMaterial).color) {
+        const c = (mat as THREE.MeshStandardMaterial).color;
+        if (c.getHex() === 0) c.setHex(0x888888);
+      }
+    });
+  });
+}
+
+function applyShadows(group: THREE.Group) {
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+}
+
 interface ModelProps {
   url: string;
   onBoundsReady?: (size: THREE.Vector3) => void;
 }
 
-const _box = new THREE.Box3();
-const _size = new THREE.Vector3();
-const _center = new THREE.Vector3();
-
 function Model({ url, onBoundsReady }: ModelProps) {
-  const modelUrl = url.startsWith('http') ? url : (url.startsWith('/') ? url : `/objects/${url}`);
-  const { scene } = useGLTF(modelUrl, true);
+  const resolved = resolveUrl(url);
+  const { scene } = useGLTF(resolved, true);
   const groupRef = useRef<THREE.Group>(null);
   const { scene: threeScene } = useThree();
 
@@ -39,42 +71,16 @@ function Model({ url, onBoundsReady }: ModelProps) {
     _box.getCenter(_center);
 
     group.position.set(-_center.x, -_center.y + _size.y * 0.1, -_center.z);
-
-    group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-      }
-    });
-
+    applyShadows(group);
     onBoundsReady?.(new THREE.Vector3(_size.x, _size.y, _size.z));
   }, [url, onBoundsReady]);
 
   useLayoutEffect(() => {
     const group = groupRef.current;
     if (!group) return;
-
-    const applyEnv = () => {
-      const env = threeScene.environment;
-      if (!env) return;
-      group.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || !obj.material) return;
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        mats.forEach((mat: THREE.Material) => {
-          if ("envMap" in mat) {
-            (mat as THREE.MeshStandardMaterial).envMap = env;
-            (mat as THREE.MeshStandardMaterial).envMapIntensity ??= 0.7;
-          }
-          if ("color" in mat && (mat as THREE.MeshStandardMaterial).color) {
-            const c = (mat as THREE.MeshStandardMaterial).color;
-            if (c.getHex() === 0) c.setHex(0x888888);
-          }
-        });
-      });
-    };
-
-    applyEnv();
-    const id = requestAnimationFrame(applyEnv);
+    const apply = () => applyEnvToGroup(group, threeScene);
+    apply();
+    const id = requestAnimationFrame(apply);
     return () => cancelAnimationFrame(id);
   }, [url, threeScene]);
 
@@ -85,75 +91,75 @@ function Model({ url, onBoundsReady }: ModelProps) {
   );
 }
 
-interface CombinedModelProps {
+interface SiteWithOverlayProps {
   siteUrl: string;
-  modelUrl: string;
+  overlayUrl: string;
   onBoundsReady?: (size: THREE.Vector3) => void;
+  skipCameraReset?: boolean;
 }
 
-function CombinedModel({ siteUrl, modelUrl, onBoundsReady }: CombinedModelProps) {
-  const resolvedSite = siteUrl.startsWith('http') ? siteUrl : (siteUrl.startsWith('/') ? siteUrl : `/objects/${siteUrl}`);
-  const resolvedModel = modelUrl.startsWith('http') ? modelUrl : (modelUrl.startsWith('/') ? modelUrl : `/objects/${modelUrl}`);
+function SiteWithOverlay({ siteUrl, overlayUrl, onBoundsReady, skipCameraReset }: SiteWithOverlayProps) {
+  const resolvedSite = resolveUrl(siteUrl);
+  const resolvedOverlay = resolveUrl(overlayUrl);
   const siteGltf = useGLTF(resolvedSite, true);
-  const modelGltf = useGLTF(resolvedModel, true);
-  const groupRef = useRef<THREE.Group>(null);
+  const overlayGltf = useGLTF(resolvedOverlay, true);
+  const wrapperRef = useRef<THREE.Group>(null);
+  const siteRef = useRef<THREE.Group>(null);
+  const overlayRef = useRef<THREE.Group>(null);
   const { scene: threeScene } = useThree();
+  const initialBoundsRef = useRef<{ center: THREE.Vector3; size: THREE.Vector3 } | null>(null);
 
   useLayoutEffect(() => {
-    const group = groupRef.current;
-    if (!group) return;
+    const wrapper = wrapperRef.current;
+    const siteGroup = siteRef.current;
+    const overlayGroup = overlayRef.current;
+    if (!wrapper || !siteGroup || !overlayGroup) return;
 
-    group.scale.setScalar(1);
-    group.position.set(0, 0, 0);
+    wrapper.scale.setScalar(1);
+    wrapper.position.set(0, 0, 0);
 
-    _box.setFromObject(group);
+    _box.setFromObject(wrapper);
     _box.getSize(_size);
     _box.getCenter(_center);
 
-    group.position.set(-_center.x, -_center.y + _size.y * 0.1, -_center.z);
+    if (!initialBoundsRef.current) {
+      initialBoundsRef.current = {
+        center: new THREE.Vector3(_center.x, _center.y, _center.z),
+        size: new THREE.Vector3(_size.x, _size.y, _size.z),
+      };
+    }
 
-    group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-      }
-    });
+    const ref = skipCameraReset && initialBoundsRef.current
+      ? initialBoundsRef.current
+      : { center: _center.clone(), size: _size.clone() };
 
+    wrapper.position.set(
+      -ref.center.x,
+      -ref.center.y + ref.size.y * 0.1,
+      -ref.center.z
+    );
+
+    applyShadows(wrapper);
     onBoundsReady?.(new THREE.Vector3(_size.x, _size.y, _size.z));
-  }, [siteUrl, modelUrl, onBoundsReady]);
+  }, [siteUrl, overlayUrl, onBoundsReady, skipCameraReset]);
 
   useLayoutEffect(() => {
-    const group = groupRef.current;
-    if (!group) return;
-
-    const applyEnv = () => {
-      const env = threeScene.environment;
-      if (!env) return;
-      group.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || !obj.material) return;
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        mats.forEach((mat: THREE.Material) => {
-          if ("envMap" in mat) {
-            (mat as THREE.MeshStandardMaterial).envMap = env;
-            (mat as THREE.MeshStandardMaterial).envMapIntensity ??= 0.7;
-          }
-          if ("color" in mat && (mat as THREE.MeshStandardMaterial).color) {
-            const c = (mat as THREE.MeshStandardMaterial).color;
-            if (c.getHex() === 0) c.setHex(0x888888);
-          }
-        });
-      });
-    };
-
-    applyEnv();
-    const id = requestAnimationFrame(applyEnv);
+    const wrapper = wrapperRef.current;
+    if (!wrapper) return;
+    const apply = () => applyEnvToGroup(wrapper, threeScene);
+    apply();
+    const id = requestAnimationFrame(apply);
     return () => cancelAnimationFrame(id);
-  }, [siteUrl, modelUrl, threeScene]);
+  }, [siteUrl, overlayUrl, threeScene]);
 
   return (
-    <group ref={groupRef}>
-      <primitive object={siteGltf.scene} />
-      <primitive object={modelGltf.scene} />
+    <group ref={wrapperRef}>
+      <group ref={siteRef}>
+        <primitive object={siteGltf.scene} />
+      </group>
+      <group ref={overlayRef}>
+        <primitive object={overlayGltf.scene} />
+      </group>
     </group>
   );
 }
@@ -170,10 +176,11 @@ export interface CameraState {
 interface AutoFitCameraProps {
   modelSize: THREE.Vector3;
   savedCamera?: CameraState | null;
+  skipFit?: boolean;
   onCameraReady?: () => void;
 }
 
-function AutoFitCamera({ modelSize, savedCamera, onCameraReady }: AutoFitCameraProps) {
+function AutoFitCamera({ modelSize, savedCamera, skipFit, onCameraReady }: AutoFitCameraProps) {
   const { camera, controls } = useThree();
   const applied = useRef(false);
 
@@ -186,32 +193,35 @@ function AutoFitCamera({ modelSize, savedCamera, onCameraReady }: AutoFitCameraP
 
     camera.near = maxDim * 0.001;
     camera.far = maxDim * 100;
+    camera.updateProjectionMatrix();
 
-    if (savedCamera) {
-      camera.position.set(savedCamera.posX, savedCamera.posY, savedCamera.posZ);
-      camera.updateProjectionMatrix();
+    if (!skipFit) {
+      if (savedCamera) {
+        camera.position.set(savedCamera.posX, savedCamera.posY, savedCamera.posZ);
+        camera.updateProjectionMatrix();
 
-      const orbitControls = controls as any;
-      if (orbitControls?.target) {
-        orbitControls.target.set(savedCamera.targetX, savedCamera.targetY, savedCamera.targetZ);
-        orbitControls.update();
-      }
-    } else {
-      const fov = camera.fov * (Math.PI / 180);
-      const dist = (maxDim / 2) / Math.tan(fov / 2) * 1.6;
-      camera.position.set(dist * 0.7, dist * 0.5, dist * 0.7);
-      camera.updateProjectionMatrix();
+        const orbitControls = controls as any;
+        if (orbitControls?.target) {
+          orbitControls.target.set(savedCamera.targetX, savedCamera.targetY, savedCamera.targetZ);
+          orbitControls.update();
+        }
+      } else {
+        const fov = camera.fov * (Math.PI / 180);
+        const dist = (maxDim / 2) / Math.tan(fov / 2) * 1.6;
+        camera.position.set(dist * 0.7, dist * 0.5, dist * 0.7);
+        camera.updateProjectionMatrix();
 
-      const orbitControls = controls as any;
-      if (orbitControls?.target) {
-        orbitControls.target.set(0, 0, 0);
-        orbitControls.update();
+        const orbitControls = controls as any;
+        if (orbitControls?.target) {
+          orbitControls.target.set(0, 0, 0);
+          orbitControls.update();
+        }
       }
     }
 
     applied.current = true;
     onCameraReady?.();
-  }, [modelSize, savedCamera, camera, controls, onCameraReady]);
+  }, [modelSize, savedCamera, skipFit, camera, controls, onCameraReady]);
 
   return null;
 }
@@ -264,6 +274,14 @@ export function ThreeViewer({
   const [modelSize, setModelSize] = useState<THREE.Vector3 | null>(null);
   const [cameraApplied, setCameraApplied] = useState(false);
 
+  const prevSiteUrlRef = useRef<string | null>(null);
+  const prevModelUrlRef = useRef<string | null>(null);
+
+  const isSiteMode = !!(siteModelUrl && modelUrl && modelUrl !== siteModelUrl);
+  const wasSiteMode = !!(prevSiteUrlRef.current && prevModelUrlRef.current && prevModelUrlRef.current !== prevSiteUrlRef.current);
+  const sameSite = isSiteMode && wasSiteMode && prevSiteUrlRef.current === siteModelUrl;
+  const skipCameraReset = sameSite && cameraApplied;
+
   const handleBoundsReady = useCallback((size: THREE.Vector3) => {
     setModelSize(size);
   }, []);
@@ -281,17 +299,26 @@ export function ThreeViewer({
     : null;
 
   useEffect(() => {
-    setLoadError(false);
-    setSizeState({ status: "pending" });
-    setModelSize(null);
-    setCameraApplied(false);
-  }, [modelUrl]);
+    if (!skipCameraReset) {
+      setLoadError(false);
+      setSizeState({ status: "pending" });
+      setModelSize(null);
+      setCameraApplied(false);
+    } else {
+      setSizeState({ status: "ok" });
+    }
+
+    prevSiteUrlRef.current = siteModelUrl ?? null;
+    prevModelUrlRef.current = modelUrl ?? null;
+  }, [modelUrl, siteModelUrl]);
 
   useEffect(() => {
     if (!resolvedUrl || maxModelBytes <= 0) {
       setSizeState({ status: "ok" });
       return;
     }
+    if (skipCameraReset) return;
+
     const ac = new AbortController();
     fetch(resolvedUrl, { method: "HEAD", credentials: "include", signal: ac.signal })
       .then((res) => {
@@ -306,7 +333,7 @@ export function ThreeViewer({
       })
       .catch(() => setSizeState({ status: "unknown" }));
     return () => ac.abort();
-  }, [resolvedUrl, maxModelBytes]);
+  }, [resolvedUrl, maxModelBytes, skipCameraReset]);
 
   if (!modelUrl) {
     return (
@@ -391,12 +418,24 @@ export function ThreeViewer({
                 color="#fffef5"
               />
               <Environment preset="city" />
-              {siteModelUrl && modelUrl !== siteModelUrl ? (
-                <CombinedModel siteUrl={siteModelUrl} modelUrl={modelUrl} onBoundsReady={handleBoundsReady} />
+              {isSiteMode ? (
+                <SiteWithOverlay
+                  siteUrl={siteModelUrl!}
+                  overlayUrl={modelUrl}
+                  onBoundsReady={handleBoundsReady}
+                  skipCameraReset={skipCameraReset}
+                />
               ) : (
                 <Model url={modelUrl} onBoundsReady={handleBoundsReady} />
               )}
-              {modelSize && <AutoFitCamera modelSize={modelSize} savedCamera={savedCamera} onCameraReady={handleCameraReady} />}
+              {modelSize && (
+                <AutoFitCamera
+                  modelSize={modelSize}
+                  savedCamera={savedCamera}
+                  skipFit={skipCameraReset}
+                  onCameraReady={handleCameraReady}
+                />
+              )}
               {cameraApplied && onCameraStateChange && <CameraStateReporter onCameraState={onCameraStateChange} />}
               <OrbitControls
                 makeDefault
