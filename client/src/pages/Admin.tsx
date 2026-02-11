@@ -233,6 +233,9 @@ export default function Admin() {
                       )}
                     </div>
                   </div>
+                  <p className="text-xs text-gray-500">
+                    Tip: Use Draco-compressed GLB for smaller files and faster loading in the viewer.
+                  </p>
                 </div>
 
                 <div className="pt-4 flex justify-end gap-3">
