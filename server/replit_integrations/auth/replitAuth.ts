@@ -110,9 +110,10 @@ export async function setupAuth(app: Express) {
     if (!registeredStrategies.has(strategyName)) {
       const strategy = new Strategy(
         {
-          name: strategyName,
-          config,
-          scope: "openid email profile offline_access",
+          client: config,
+          params: {
+            scope: "openid email profile offline_access",
+          },
           callbackURL: `https://${domain}/api/callback`,
         },
         verify
