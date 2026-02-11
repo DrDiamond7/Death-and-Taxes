@@ -37,6 +37,16 @@ export default function Home() {
 
   const selectedModel = models?.find((m: any) => m.id === selectedModelId);
 
+  const sortedModels = models
+    ? [...models].sort((a: any, b: any) => {
+        if (a.category === "default_model") return -1;
+        if (b.category === "default_model") return 1;
+        return 0;
+      })
+    : [];
+
+  const isDefaultSelected = selectedModel?.category === "default_model";
+
   const siteModel = models?.find((m: any) => m.category === "site");
   const showSite = selectedModel?.category === "display_within_site" && siteModel;
 
@@ -107,7 +117,7 @@ export default function Home() {
               <div>
                 {menuOpen && (
                   <div className="pb-2 mb-2 border-b border-black/10">
-                    {models.map((model: any) => (
+                    {sortedModels.map((model: any) => (
                       <button
                         key={model.id}
                         data-testid={`menu-item-model-${model.id}`}
@@ -117,8 +127,10 @@ export default function Home() {
                         }}
                         className={`block w-full text-left text-sm py-1 cursor-pointer lowercase tracking-wide transition-colors ${
                           model.id === selectedModelId
-                            ? "text-black font-medium"
-                            : "text-black/40 hover:text-black"
+                            ? "text-black font-bold"
+                            : model.category === "default_model"
+                              ? "text-black/70 font-bold hover:text-black"
+                              : "text-black/40 hover:text-black"
                         }`}
                       >
                         {model.name.toLowerCase()}
@@ -159,6 +171,17 @@ export default function Home() {
           )}
         </div>
       </div>
+
+      {isDefaultSelected && (
+        <div className="absolute bottom-0 right-0 p-6 md:p-10 z-50 pointer-events-none">
+          <div
+            data-testid="text-google-maps-attribution"
+            className="pointer-events-auto bg-white/80 backdrop-blur-sm rounded-md px-3 py-1.5 text-[10px] text-black/50 tracking-wide"
+          >
+            Imagery &copy;2025 Google Maps
+          </div>
+        </div>
+      )}
     </div>
   );
 }
