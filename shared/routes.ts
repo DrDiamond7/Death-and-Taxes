@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { insertModelSchema, models } from './schema';
+import { insertModelSchema, insertStudentWorkContentSchema } from './schema';
 
 export const errorSchemas = {
   validation: z.object({
@@ -20,14 +20,14 @@ export const api = {
       method: 'GET' as const,
       path: '/api/models' as const,
       responses: {
-        200: z.array(z.custom<typeof models.$inferSelect>()),
+        200: z.array(z.any()),
       },
     },
     get: {
       method: 'GET' as const,
       path: '/api/models/:id' as const,
       responses: {
-        200: z.custom<typeof models.$inferSelect>(),
+        200: z.any(),
         404: errorSchemas.notFound,
       },
     },
@@ -36,9 +36,18 @@ export const api = {
       path: '/api/models' as const,
       input: insertModelSchema,
       responses: {
-        201: z.custom<typeof models.$inferSelect>(),
+        201: z.any(),
         400: errorSchemas.validation,
-        401: errorSchemas.notFound, // Unauthorized reused
+        401: errorSchemas.notFound,
+      },
+    },
+    update: {
+      method: 'PATCH' as const,
+      path: '/api/models/:id' as const,
+      input: insertModelSchema.partial(),
+      responses: {
+        200: z.any(),
+        404: errorSchemas.notFound,
       },
     },
     delete: {
@@ -47,6 +56,25 @@ export const api = {
       responses: {
         204: z.void(),
         404: errorSchemas.notFound,
+      },
+    },
+  },
+  studentWork: {
+    get: {
+      method: 'GET' as const,
+      path: '/api/student-work/:modelId' as const,
+      responses: {
+        200: z.any(),
+        404: errorSchemas.notFound,
+      },
+    },
+    upsert: {
+      method: 'PUT' as const,
+      path: '/api/student-work/:modelId' as const,
+      input: insertStudentWorkContentSchema.omit({ modelId: true }),
+      responses: {
+        200: z.any(),
+        400: errorSchemas.validation,
       },
     },
   },
@@ -65,3 +93,4 @@ export function buildUrl(path: string, params?: Record<string, string | number>)
 }
 
 export type ModelResponse = z.infer<typeof api.models.create.responses[201]>;
+export type InsertModel = z.infer<typeof api.models.create.input>;

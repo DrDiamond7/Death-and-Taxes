@@ -1,5 +1,5 @@
 import { Canvas, useThree } from "@react-three/fiber";
-import { useGLTF, PresentationControls, OrbitControls, Environment, ArcballControls } from "@react-three/drei";
+import { useGLTF, OrbitControls, Environment } from "@react-three/drei";
 
 const DRACO_DECODER_PATH = "https://www.gstatic.com/draco/versioned/decoders/1.5.6/";
 if (typeof useGLTF.setDecoderPath === "function") {
@@ -10,7 +10,6 @@ import { Suspense, useState, useEffect, useRef, useLayoutEffect, Component, type
 import { Loader2 } from "lucide-react";
 import * as THREE from "three";
 
-/** Max file size in bytes before refusing to load. Default 0 = no limit. */
 const DEFAULT_MAX_MODEL_BYTES = 0;
 
 interface ModelProps {
@@ -18,32 +17,36 @@ interface ModelProps {
   targetSize?: number;
 }
 
-// Reused for bounds calculation to avoid allocations in hot path
 const _box = new THREE.Box3();
 const _size = new THREE.Vector3();
+const _center = new THREE.Vector3();
 
-function Model({ url, targetSize = 2 }: ModelProps) {
+function Model({ url, targetSize = 3 }: ModelProps) {
   const modelUrl = url.startsWith('http') ? url : (url.startsWith('/') ? url : `/objects/${url}`);
   const { scene } = useGLTF(modelUrl, true);
   const groupRef = useRef<THREE.Group>(null);
-  const { scene: threeScene } = useThree();
+  const { camera, scene: threeScene } = useThree();
 
   useLayoutEffect(() => {
     const group = groupRef.current;
     if (!group) return;
 
+    group.scale.setScalar(1);
+    group.position.set(0, 0, 0);
+
     _box.setFromObject(group);
     _box.getSize(_size);
+    _box.getCenter(_center);
+
     const maxDim = Math.max(_size.x, _size.y, _size.z) || 1;
     const scale = targetSize / maxDim;
     group.scale.setScalar(scale);
-    
-    // Position at origin
-    const center = new THREE.Vector3();
-    _box.getCenter(center);
-    group.position.x = -center.x * scale;
-    group.position.y = -_box.min.y * scale; // Keep it on ground
-    group.position.z = -center.z * scale;
+
+    group.position.set(
+      -_center.x * scale,
+      -_center.y * scale + (_size.y * scale * 0.1),
+      -_center.z * scale
+    );
 
     group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
@@ -53,7 +56,6 @@ function Model({ url, targetSize = 2 }: ModelProps) {
     });
   }, [url, targetSize]);
 
-  // Fix black PBR materials: ensure envMap and envMapIntensity are set (model may load before Environment)
   useLayoutEffect(() => {
     const group = groupRef.current;
     if (!group) return;
@@ -69,7 +71,6 @@ function Model({ url, targetSize = 2 }: ModelProps) {
             (mat as THREE.MeshStandardMaterial).envMap = env;
             (mat as THREE.MeshStandardMaterial).envMapIntensity ??= 0.7;
           }
-          // If base color is pure black, give a default so something is visible
           if ("color" in mat && (mat as THREE.MeshStandardMaterial).color) {
             const c = (mat as THREE.MeshStandardMaterial).color;
             if (c.getHex() === 0) c.setHex(0x888888);
@@ -90,6 +91,85 @@ function Model({ url, targetSize = 2 }: ModelProps) {
   );
 }
 
+interface CombinedModelProps {
+  siteUrl: string;
+  modelUrl: string;
+  targetSize?: number;
+}
+
+function CombinedModel({ siteUrl, modelUrl, targetSize = 3 }: CombinedModelProps) {
+  const resolvedSite = siteUrl.startsWith('http') ? siteUrl : (siteUrl.startsWith('/') ? siteUrl : `/objects/${siteUrl}`);
+  const resolvedModel = modelUrl.startsWith('http') ? modelUrl : (modelUrl.startsWith('/') ? modelUrl : `/objects/${modelUrl}`);
+  const siteGltf = useGLTF(resolvedSite, true);
+  const modelGltf = useGLTF(resolvedModel, true);
+  const groupRef = useRef<THREE.Group>(null);
+  const { scene: threeScene } = useThree();
+
+  useLayoutEffect(() => {
+    const group = groupRef.current;
+    if (!group) return;
+
+    group.scale.setScalar(1);
+    group.position.set(0, 0, 0);
+
+    _box.setFromObject(group);
+    _box.getSize(_size);
+    _box.getCenter(_center);
+
+    const maxDim = Math.max(_size.x, _size.y, _size.z) || 1;
+    const scale = targetSize / maxDim;
+    group.scale.setScalar(scale);
+
+    group.position.set(
+      -_center.x * scale,
+      -_center.y * scale + (_size.y * scale * 0.1),
+      -_center.z * scale
+    );
+
+    group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
+  }, [siteUrl, modelUrl, targetSize]);
+
+  useLayoutEffect(() => {
+    const group = groupRef.current;
+    if (!group) return;
+
+    const applyEnv = () => {
+      const env = threeScene.environment;
+      if (!env) return;
+      group.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || !obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((mat: THREE.Material) => {
+          if ("envMap" in mat) {
+            (mat as THREE.MeshStandardMaterial).envMap = env;
+            (mat as THREE.MeshStandardMaterial).envMapIntensity ??= 0.7;
+          }
+          if ("color" in mat && (mat as THREE.MeshStandardMaterial).color) {
+            const c = (mat as THREE.MeshStandardMaterial).color;
+            if (c.getHex() === 0) c.setHex(0x888888);
+          }
+        });
+      });
+    };
+
+    applyEnv();
+    const id = requestAnimationFrame(applyEnv);
+    return () => cancelAnimationFrame(id);
+  }, [siteUrl, modelUrl, threeScene]);
+
+  return (
+    <group ref={groupRef}>
+      <primitive object={siteGltf.scene} />
+      <primitive object={modelGltf.scene} />
+    </group>
+  );
+}
+
 type SizeState =
   | { status: "pending" }
   | { status: "ok" }
@@ -98,15 +178,15 @@ type SizeState =
 
 interface ThreeViewerProps {
   modelUrl?: string | null;
-  /** Target size for the model's largest dimension (default 2). Tune for view fit. */
+  siteModelUrl?: string | null;
   modelTargetSize?: number;
-  /** Max file size in bytes before refusing to load. 0 = no limit (default). */
   maxModelBytes?: number;
 }
 
 export function ThreeViewer({
   modelUrl,
-  modelTargetSize = 2,
+  siteModelUrl,
+  modelTargetSize = 3,
   maxModelBytes = DEFAULT_MAX_MODEL_BYTES,
 }: ThreeViewerProps) {
   const [loadError, setLoadError] = useState<boolean>(false);
@@ -148,7 +228,7 @@ export function ThreeViewer({
 
   if (!modelUrl) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-white text-gray-300">
+      <div className="w-full h-full flex items-center justify-center bg-[#e8ecf0] text-gray-300">
         <p className="text-xl font-light tracking-widest uppercase">No Model Selected</p>
       </div>
     );
@@ -158,7 +238,7 @@ export function ThreeViewer({
     const mb = (sizeState.bytes / (1024 * 1024)).toFixed(0);
     const maxMb = (maxModelBytes / (1024 * 1024)).toFixed(0);
     return (
-      <div className="w-full h-full flex items-center justify-center bg-white text-amber-700">
+      <div className="w-full h-full flex items-center justify-center bg-[#e8ecf0] text-amber-700">
         <div className="max-w-md p-6 text-center">
           <p className="text-lg font-medium">Model too large to load</p>
           <p className="mt-2 text-sm text-gray-600">
@@ -171,7 +251,7 @@ export function ThreeViewer({
 
   if (loadError) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-white text-red-600">
+      <div className="w-full h-full flex items-center justify-center bg-[#e8ecf0] text-red-600">
         <div className="max-w-md p-6 text-center">
           <p className="text-lg font-medium">Unable to load 3D model</p>
           <p className="mt-2 text-sm text-gray-600">
@@ -185,7 +265,7 @@ export function ThreeViewer({
   const canLoad = sizeState.status === "ok" || sizeState.status === "unknown";
 
   return (
-    <div className="w-full h-full bg-white relative">
+    <div className="w-full h-full bg-[#e8ecf0] relative">
       <ViewerErrorBoundary onError={() => setLoadError(true)}>
         <Suspense
           fallback={
@@ -197,7 +277,7 @@ export function ThreeViewer({
           {canLoad && (
             <Canvas
               dpr={[1, 1.5]}
-              camera={{ fov: 45 }}
+              camera={{ fov: 45, position: [5, 4, 5], near: 0.01, far: 1000 }}
               className="w-full h-full"
               shadows
               gl={{
@@ -210,7 +290,7 @@ export function ThreeViewer({
               }}
             >
               <color attach="background" args={["#e8ecf0"]} />
-              <ambientLight intensity={0.15} />
+              <ambientLight intensity={0.3} />
               <hemisphereLight
                 args={["#b0c4de", "#8a9a8a", 0.5]}
                 position={[0, 50, 0]}
@@ -229,19 +309,28 @@ export function ThreeViewer({
                 color="#fffef5"
               />
               <Environment preset="city" />
-              <PresentationControls speed={1.5} global zoom={0.7} polar={[-0.1, Math.PI / 4]}>
+              {siteModelUrl && modelUrl !== siteModelUrl ? (
+                <CombinedModel siteUrl={siteModelUrl} modelUrl={modelUrl} targetSize={modelTargetSize} />
+              ) : (
                 <Model url={modelUrl} targetSize={modelTargetSize} />
-              </PresentationControls>
+              )}
               <OrbitControls
                 makeDefault
                 autoRotate={false}
                 enablePan={true}
                 enableDamping={true}
+                dampingFactor={0.1}
                 panSpeed={0.5}
-                minPolarAngle={0}
+                rotateSpeed={0.5}
+                zoomSpeed={0.8}
+                minPolarAngle={0.1}
                 maxPolarAngle={Math.PI / 1.8}
+                minDistance={0.5}
+                maxDistance={50}
                 screenSpacePanning={true}
+                enableZoom={true}
               />
+              <gridHelper args={[20, 20, "#d0d0d0", "#e0e0e0"]} />
             </Canvas>
           )}
           {sizeState.status === "pending" && (

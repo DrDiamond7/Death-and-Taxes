@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
-import { useModels, useCreateModel, useDeleteModel } from "@/hooks/use-models";
+import { useModels, useCreateModel, useDeleteModel, useUpdateModel } from "@/hooks/use-models";
 import { useUpload } from "@/hooks/use-upload";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -24,25 +24,38 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+const CATEGORY_LABELS: Record<string, string> = {
+  standard: "Standard",
+  default_model: "Default Model",
+  site: "Site Selection",
+  display_within_site: "Display Within Site",
+};
 
 export default function Admin() {
   const { user, isLoading: authLoading, logout } = useAuth();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
 
-  // Data hooks
   const { data: models, isLoading: modelsLoading } = useModels();
   const createModel = useCreateModel();
   const deleteModel = useDeleteModel();
+  const updateModel = useUpdateModel();
   const { uploadFile, isUploading } = useUpload();
 
-  // Form State
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [category, setCategory] = useState("standard");
   const [file, setFile] = useState<File | null>(null);
 
-  // Auth Guard
   if (authLoading)
     return (
       <div className="h-screen w-full flex items-center justify-center">
@@ -67,26 +80,23 @@ export default function Admin() {
     }
 
     try {
-      // 1. Upload file
       const uploadRes = await uploadFile(file);
       if (!uploadRes) throw new Error("Upload failed");
 
-      // 2. Create model record
-      // The blueprint serves objects at /objects/:path
-      // We need to construct the URL based on the objectPath returned
       const publicUrl = uploadRes.objectPath;
 
       await createModel.mutateAsync({
         name,
         description,
         url: publicUrl,
+        category,
       });
 
       toast({ title: "Success", description: "Model uploaded successfully." });
       setIsDialogOpen(false);
-      // Reset form
       setName("");
       setDescription("");
+      setCategory("standard");
       setFile(null);
     } catch (error) {
       toast({
@@ -103,7 +113,7 @@ export default function Admin() {
     try {
       await deleteModel.mutateAsync(id);
       toast({ title: "Deleted", description: "Model removed from archive." });
-    } catch (error) {
+    } catch {
       toast({
         title: "Error",
         description: "Failed to delete model.",
@@ -112,19 +122,31 @@ export default function Admin() {
     }
   };
 
+  const handleCategoryChange = async (id: number, newCategory: string) => {
+    try {
+      await updateModel.mutateAsync({ id, data: { category: newCategory } });
+      toast({ title: "Updated", description: "Model category changed." });
+    } catch {
+      toast({
+        title: "Error",
+        description: "Failed to update category.",
+        variant: "destructive",
+      });
+    }
+  };
+
   return (
     <div className="min-h-screen bg-white">
-      {/* Admin Header */}
-      <header className="border-b border-gray-100 px-6 py-4 flex items-center justify-between sticky top-0 bg-white/80 backdrop-blur-sm z-10">
+      <header className="border-b border-gray-100 px-6 py-4 flex items-center justify-between flex-wrap gap-2 sticky top-0 bg-white/80 backdrop-blur-sm z-10">
         <div className="flex items-center gap-4">
           <Link href="/">
-            <a className="p-2 hover:bg-gray-100 rounded-full transition-colors">
+            <a className="p-2 hover:bg-gray-100 rounded-full transition-colors" data-testid="link-back-home">
               <ArrowLeft className="w-5 h-5" />
             </a>
           </Link>
           <h1 className="text-xl font-bold tracking-tight">Admin Dashboard</h1>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-4 flex-wrap">
           <div className="text-sm text-right hidden md:block">
             <p className="font-bold">
               {user.firstName} {user.lastName}
@@ -135,6 +157,7 @@ export default function Admin() {
             variant="outline"
             onClick={() => logout()}
             className="border-red-200 text-red-500 hover:bg-red-50 hover:text-red-600 hover:border-red-300"
+            data-testid="button-logout"
           >
             <LogOut className="w-4 h-4 mr-2 inline-block" />
             Logout
@@ -147,13 +170,13 @@ export default function Admin() {
           <div>
             <h2 className="text-3xl font-bold mb-2">3D Model Archive</h2>
             <p className="text-gray-500">
-              Manage the collection of digital artifacts.
+              Manage the collection of student work.
             </p>
           </div>
 
           <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
             <DialogTrigger asChild>
-              <MinimalButton>
+              <MinimalButton data-testid="button-open-upload">
                 <Plus className="w-4 h-4 mr-2 inline-block" />
                 Upload New Model
               </MinimalButton>
@@ -161,7 +184,7 @@ export default function Admin() {
             <DialogContent className="sm:max-w-[500px] bg-white rounded-none border-black shadow-2xl p-0 overflow-hidden">
               <DialogHeader className="p-6 pb-2">
                 <DialogTitle className="text-2xl font-bold font-display">
-                  Upload Artifact
+                  Upload Model
                 </DialogTitle>
               </DialogHeader>
               <form onSubmit={handleUpload} className="p-6 space-y-6">
@@ -176,8 +199,9 @@ export default function Admin() {
                     id="name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Ancient Vase"
+                    placeholder="e.g. Greenway Pavilion"
                     className="border-gray-200 focus:border-black rounded-none h-12"
+                    data-testid="input-model-name"
                   />
                 </div>
 
@@ -192,9 +216,33 @@ export default function Admin() {
                     id="description"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Historical context or details..."
+                    placeholder="Details about the model..."
                     className="border-gray-200 focus:border-black rounded-none min-h-[100px] resize-none"
+                    data-testid="input-model-description"
                   />
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="uppercase text-xs font-bold tracking-wider text-gray-500">
+                    Category
+                  </Label>
+                  <Select value={category} onValueChange={setCategory}>
+                    <SelectTrigger className="border-gray-200 rounded-none h-12" data-testid="select-category">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="standard">Standard</SelectItem>
+                      <SelectItem value="default_model">Default Model</SelectItem>
+                      <SelectItem value="display_within_site">Display Within Site</SelectItem>
+                      <SelectItem value="site">Site Selection</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-gray-400 mt-1">
+                    {category === "default_model" && "This model will be shown first when anyone enters the site."}
+                    {category === "site" && "This model will be used as the site/context model."}
+                    {category === "display_within_site" && "This model will be displayed together with the Site model."}
+                    {category === "standard" && "Standard model without special behavior."}
+                  </p>
                 </div>
 
                 <div className="space-y-2">
@@ -211,6 +259,7 @@ export default function Admin() {
                       accept=".glb,.gltf"
                       onChange={(e) => setFile(e.target.files?.[0] || null)}
                       className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                      data-testid="input-model-file"
                     />
                     <div className="flex flex-col items-center gap-2 group-hover:scale-105 transition-transform">
                       {file ? (
@@ -233,9 +282,6 @@ export default function Admin() {
                       )}
                     </div>
                   </div>
-                  <p className="text-xs text-gray-500">
-                    Tip: Use Draco-compressed GLB for smaller files and faster loading in the viewer.
-                  </p>
                 </div>
 
                 <div className="pt-4 flex justify-end gap-3">
@@ -249,6 +295,7 @@ export default function Admin() {
                   <MinimalButton
                     type="submit"
                     disabled={isUploading || createModel.isPending || !file}
+                    data-testid="button-submit-upload"
                   >
                     {isUploading || createModel.isPending ? (
                       <>
@@ -265,7 +312,6 @@ export default function Admin() {
           </Dialog>
         </div>
 
-        {/* Model Grid */}
         {modelsLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3].map((i) => (
@@ -285,37 +331,51 @@ export default function Admin() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {models?.map((model) => (
+            {models?.map((model: any) => (
               <div
                 key={model.id}
-                className="group relative bg-white border border-gray-100 hover:border-black hover:shadow-xl transition-all duration-300 flex flex-col overflow-hidden"
+                className="group relative bg-white border border-gray-100 hover:border-black hover:shadow-xl transition-all duration-300 flex flex-col"
+                data-testid={`card-model-${model.id}`}
               >
-                <div className="h-[200px] bg-gray-50 relative overflow-hidden flex items-center justify-center">
+                <div className="h-[160px] bg-gray-50 relative flex items-center justify-center">
                   <div className="absolute inset-0 bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] opacity-50" />
-                  <FileBox className="w-12 h-12 text-gray-300 group-hover:scale-110 transition-transform duration-500" />
-                  <div className="absolute top-4 right-4 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <FileBox className="w-10 h-10 text-gray-300 group-hover:scale-110 transition-transform duration-500" />
+                  <div className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
                       onClick={() => handleDelete(model.id)}
                       className="bg-white p-2 text-red-500 hover:bg-red-50 hover:text-red-600 shadow-sm border border-gray-200 rounded-full"
                       title="Delete Model"
+                      data-testid={`button-delete-model-${model.id}`}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
-                <div className="p-6 flex-1 flex flex-col">
+                <div className="p-5 flex-1 flex flex-col">
                   <h3
-                    className="text-lg font-bold mb-1 truncate"
+                    className="text-base font-bold mb-1 truncate"
                     title={model.name}
                   >
                     {model.name}
                   </h3>
-                  <p className="text-xs text-gray-500 line-clamp-2 mb-4 flex-1">
+                  <p className="text-xs text-gray-500 line-clamp-2 mb-3 flex-1">
                     {model.description || "No description provided."}
                   </p>
-                  <div className="pt-4 border-t border-gray-100 flex justify-between items-center text-xs text-gray-400">
-                    <span>ID: {model.id}</span>
-                    <span>GLB / GLTF</span>
+                  <div className="space-y-2">
+                    <Select
+                      value={model.category || "standard"}
+                      onValueChange={(val) => handleCategoryChange(model.id, val)}
+                    >
+                      <SelectTrigger className="h-8 text-xs border-gray-200 rounded-none" data-testid={`select-category-${model.id}`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="standard">Standard</SelectItem>
+                        <SelectItem value="default_model">Default Model</SelectItem>
+                        <SelectItem value="display_within_site">Display Within Site</SelectItem>
+                        <SelectItem value="site">Site Selection</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
               </div>

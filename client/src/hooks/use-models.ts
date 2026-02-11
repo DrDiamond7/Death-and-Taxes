@@ -55,6 +55,25 @@ export function useCreateModel() {
   });
 }
 
+// Update model
+export function useUpdateModel() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: number; data: Record<string, any> }) => {
+      const url = buildUrl(api.models.get.path, { id });
+      const res = await fetch(url, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to update model");
+      return res.json();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [api.models.list.path] }),
+  });
+}
+
 // Delete model
 export function useDeleteModel() {
   const queryClient = useQueryClient();
