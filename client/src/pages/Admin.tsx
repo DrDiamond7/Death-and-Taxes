@@ -324,7 +324,7 @@ export default function Admin() {
                         type="file"
                         accept=".glb,.gltf"
                         onChange={(e) => setFile(e.target.files?.[0] || null)}
-                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                        className="absolute inset-0 w-full h-dvh opacity-0 cursor-pointer z-10"
                         data-testid="input-model-file"
                       />
                       <div className="flex flex-col items-center gap-2 group-hover:scale-105 transition-transform">

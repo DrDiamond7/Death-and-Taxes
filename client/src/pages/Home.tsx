@@ -89,7 +89,7 @@ export default function Home() {
   };
 
   return (
-    <div className="w-full h-screen relative bg-[#e8ecf0] overflow-hidden flex flex-col">
+    <div className="w-full h-dvh relative bg-[#e8ecf0] overflow-hidden flex flex-col">
       <Header
         selectedModelId={selectedModelId}
         selectedModelName={selectedModel?.name || null}
