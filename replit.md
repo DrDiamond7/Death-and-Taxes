@@ -33,6 +33,7 @@ Preferred communication style: Simple, everyday language.
   - `sessions` — stores express sessions for auth persistence. Required for Replit Auth.
   - `models` — stores 3D model metadata (id, name, description, url, category, uploadedBy FK to users, createdAt). Category can be: "standard", "default_model", "site", "display_within_site"
   - `student_work_content` — stores per-model student work page content (id, modelId FK to models, description, imageUrl, updatedBy FK to users, updatedAt)
+  - `allowed_users` — email whitelist for login access control (id, email unique, addedBy FK to users, createdAt). If empty, all users can log in.
 
 ## Model Categories
 - **standard**: Regular model shown in dropdown
@@ -46,6 +47,7 @@ Preferred communication style: Simple, everyday language.
 - **Flow**: Login redirects to `/api/login`, auth callback handled by Passport, user info upserted to `users` table
 - **Middleware**: `isAuthenticated` middleware protects routes that require login
 - **Client Hook**: `useAuth()` hook fetches current user from `/api/auth/user`
+- **Whitelist**: Login is restricted to emails in the `allowed_users` table. If the table is empty, anyone can log in. Checked during OIDC verify step.
 
 ## File Storage
 - **Service**: Replit Object Storage (Google Cloud Storage under the hood)

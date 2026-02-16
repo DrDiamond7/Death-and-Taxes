@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { models, studentWorkContent, type InsertModel, type Model, type InsertStudentWorkContent, type StudentWorkContent } from "@shared/schema";
+import { models, studentWorkContent, allowedUsers, users, type InsertModel, type Model, type InsertStudentWorkContent, type StudentWorkContent, type AllowedUser, type User } from "@shared/schema";
 import { eq } from "drizzle-orm";
 
 export interface IStorage {
@@ -10,6 +10,12 @@ export interface IStorage {
   deleteModel(id: number): Promise<void>;
   getStudentWorkContent(modelId: number): Promise<StudentWorkContent | undefined>;
   upsertStudentWorkContent(modelId: number, data: Partial<InsertStudentWorkContent> & { updatedBy?: string }): Promise<StudentWorkContent>;
+  getAllowedUsers(): Promise<AllowedUser[]>;
+  addAllowedUser(email: string, addedBy?: string): Promise<AllowedUser>;
+  removeAllowedUser(id: number): Promise<void>;
+  isEmailAllowed(email: string): Promise<boolean>;
+  getUsers(): Promise<User[]>;
+  deleteUser(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -65,6 +71,35 @@ export class DatabaseStorage implements IStorage {
         .returning();
       return created;
     }
+  }
+  async getAllowedUsers(): Promise<AllowedUser[]> {
+    return await db.select().from(allowedUsers);
+  }
+
+  async addAllowedUser(email: string, addedBy?: string): Promise<AllowedUser> {
+    const [user] = await db
+      .insert(allowedUsers)
+      .values({ email: email.toLowerCase(), addedBy })
+      .returning();
+    return user;
+  }
+
+  async removeAllowedUser(id: number): Promise<void> {
+    await db.delete(allowedUsers).where(eq(allowedUsers.id, id));
+  }
+
+  async isEmailAllowed(email: string): Promise<boolean> {
+    const all = await db.select().from(allowedUsers);
+    if (all.length === 0) return true;
+    return all.some(u => u.email.toLowerCase() === email.toLowerCase());
+  }
+
+  async getUsers(): Promise<User[]> {
+    return await db.select().from(users);
+  }
+
+  async deleteUser(id: string): Promise<void> {
+    await db.delete(users).where(eq(users.id, id));
   }
 }
 

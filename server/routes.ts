@@ -100,6 +100,47 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/allowed-users", isAuthenticated, async (req, res) => {
+    const allowedUsers = await storage.getAllowedUsers();
+    res.json(allowedUsers);
+  });
+
+  app.post("/api/allowed-users", isAuthenticated, async (req, res) => {
+    try {
+      const { email } = req.body;
+      if (!email || typeof email !== "string") {
+        return res.status(400).json({ message: "Email is required" });
+      }
+      const user = req.user as any;
+      const allowedUser = await storage.addAllowedUser(email, user.claims.sub);
+      res.status(201).json(allowedUser);
+    } catch (err: any) {
+      if (err?.code === "23505") {
+        return res.status(409).json({ message: "Email already in whitelist" });
+      }
+      throw err;
+    }
+  });
+
+  app.delete("/api/allowed-users/:id", isAuthenticated, async (req, res) => {
+    await storage.removeAllowedUser(Number(req.params.id));
+    res.status(204).send();
+  });
+
+  app.get("/api/users", isAuthenticated, async (req, res) => {
+    const users = await storage.getUsers();
+    res.json(users);
+  });
+
+  app.delete("/api/users/:id", isAuthenticated, async (req, res) => {
+    const currentUser = req.user as any;
+    if (currentUser.claims.sub === String(req.params.id)) {
+      return res.status(400).json({ message: "Cannot delete your own account" });
+    }
+    await storage.deleteUser(String(req.params.id));
+    res.status(204).send();
+  });
+
   const existingModels = await storage.getModels();
   if (existingModels.length === 0) {
     await storage.createModel({

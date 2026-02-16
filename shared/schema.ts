@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, varchar, integer, doublePrecision } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, varchar, integer, doublePrecision, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { users } from "./models/auth";
@@ -50,3 +50,19 @@ export const insertStudentWorkContentSchema = createInsertSchema(studentWorkCont
 
 export type StudentWorkContent = typeof studentWorkContent.$inferSelect;
 export type InsertStudentWorkContent = z.infer<typeof insertStudentWorkContentSchema>;
+
+export const allowedUsers = pgTable("allowed_users", {
+  id: serial("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  addedBy: varchar("added_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const insertAllowedUserSchema = createInsertSchema(allowedUsers).omit({
+  id: true,
+  createdAt: true,
+  addedBy: true,
+});
+
+export type AllowedUser = typeof allowedUsers.$inferSelect;
+export type InsertAllowedUser = z.infer<typeof insertAllowedUserSchema>;

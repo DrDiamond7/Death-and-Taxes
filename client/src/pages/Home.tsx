@@ -103,10 +103,10 @@ export default function Home() {
         />
       </div>
 
-      <div className="absolute bottom-0 left-0 p-6 md:p-10 z-50 pointer-events-none">
+      <div className="absolute bottom-0 left-0 right-0 z-50 pointer-events-none p-3 sm:p-6 md:p-10 flex items-end justify-between gap-2">
         <div
           ref={panelRef}
-          className="pointer-events-auto bg-white/80 backdrop-blur-sm rounded-md px-4 py-2.5 transition-all duration-200"
+          className="pointer-events-auto bg-white/80 backdrop-blur-sm rounded-md px-4 py-2.5 transition-all duration-200 max-w-[70vw] sm:max-w-none"
         >
           {isLoading ? (
             <div className="flex items-center gap-2 text-sm text-gray-400">
@@ -116,7 +116,7 @@ export default function Home() {
             models && models.length > 0 && (
               <div>
                 {menuOpen && (
-                  <div className="pb-2 mb-2 border-b border-black/10">
+                  <div className="pb-2 mb-2 border-b border-black/10 max-h-[40vh] overflow-y-auto">
                     {sortedModels.map((model: any) => (
                       <button
                         key={model.id}
@@ -125,7 +125,7 @@ export default function Home() {
                           setSelectedModelId(model.id);
                           setMenuOpen(false);
                         }}
-                        className={`block w-full text-left text-sm py-1 cursor-pointer lowercase tracking-wide transition-colors ${
+                        className={`block w-full text-left text-sm py-1.5 cursor-pointer lowercase tracking-wide transition-colors ${
                           model.id === selectedModelId
                             ? "text-black font-bold"
                             : model.category === "default_model"
@@ -138,13 +138,13 @@ export default function Home() {
                     ))}
                   </div>
                 )}
-                <div className="flex items-center gap-4">
+                <div className="flex items-center gap-3 sm:gap-4">
                   <button
                     data-testid="button-model-selector"
                     onClick={() => setMenuOpen(!menuOpen)}
                     className="flex items-center gap-2 text-sm text-black/70 hover:text-black transition-colors lowercase tracking-wide font-medium group"
                   >
-                    <span className="truncate max-w-[200px]">
+                    <span className="truncate max-w-[140px] sm:max-w-[200px]">
                       {selectedModel?.name?.toLowerCase() || "select model"}
                     </span>
                     <ChevronUp className={`h-3 w-3 opacity-60 group-hover:opacity-100 transition-all ${menuOpen ? "" : "rotate-180"}`} />
@@ -162,7 +162,7 @@ export default function Home() {
                       ) : (
                         <Camera className="h-3 w-3" />
                       )}
-                      <span>save view</span>
+                      <span className="hidden sm:inline">save view</span>
                     </button>
                   )}
                 </div>
@@ -170,18 +170,16 @@ export default function Home() {
             )
           )}
         </div>
-      </div>
 
-      {isDefaultSelected && (
-        <div className="absolute bottom-0 right-0 p-6 md:p-10 z-50 pointer-events-none">
+        {isDefaultSelected && (
           <div
             data-testid="text-google-maps-attribution"
-            className="pointer-events-auto bg-white/80 backdrop-blur-sm rounded-md px-3 py-1.5 text-[10px] text-black/50 tracking-wide"
+            className="pointer-events-auto bg-white/80 backdrop-blur-sm rounded-md px-2 sm:px-3 py-1.5 text-[9px] sm:text-[10px] text-black/50 tracking-wide shrink-0"
           >
             Imagery &copy;2025 Google Maps
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
