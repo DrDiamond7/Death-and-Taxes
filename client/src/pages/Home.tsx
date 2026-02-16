@@ -6,19 +6,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { Loader2, ChevronUp, Camera } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useSceneOptimization, useScenePerformance } from "@/utils/three-integration";
-export function MyComponent() {
-  const [scene, setScene] = useState<THREE.Scene | null>(null);
-  // Add optimizations
-  useSceneOptimization(scene);
-  const perf = useScenePerformance(scene);
-  return (
-    <>
-      <ThreeViewer modelUrl="model.glb" />
-      <div>FPS: {perf.getFPS()}</div>
-    </>
-  );
-}
+
 
 export default function Home() {
   const { data: models, isLoading } = useModels();
