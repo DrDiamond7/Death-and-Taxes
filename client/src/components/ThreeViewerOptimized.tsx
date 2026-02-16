@@ -28,6 +28,7 @@ import {
   GeometryOptimizer,
   ShadowOptimizer,
 } from "@/utils/three-optimizer";
+import { fetchWithTimeout, getFileSizeFromUrl, formatBytes } from "@/lib/fetch-utils";
 
 const DEFAULT_MAX_MODEL_BYTES = 0;
 const PERFORMANCE_CHECK_INTERVAL = 1000; // Check performance every 1 second
@@ -334,6 +335,13 @@ type SizeState =
   | { status: "too-large"; bytes: number }
   | { status: "unknown" };
 
+interface ErrorDetails {
+  title: string;
+  message: string;
+  suggestions?: string[];
+  details?: string;
+}
+
 interface ThreeViewerProps {
   modelUrl?: string | null;
   siteModelUrl?: string | null;
@@ -351,12 +359,14 @@ export function ThreeViewer({
   onCameraStateChange,
   showPerformanceStats = false,
 }: ThreeViewerProps) {
-  const [loadError, setLoadError] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<ErrorDetails | null>(null);
   const [sizeState, setSizeState] = useState<SizeState>({ status: "pending" });
   const [modelSize, setModelSize] = useState<THREE.Vector3 | null>(null);
   const [cameraApplied, setCameraApplied] = useState(false);
   const [fadeIn, setFadeIn] = useState(false);
   const [loadingMessage, setLoadingMessage] = useState("Loading model...");
+  const [fileSize, setFileSize] = useState<number | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   const prevSiteUrlRef = useRef<string | null>(null);
   const prevModelUrlRef = useRef<string | null>(null);
@@ -394,10 +404,12 @@ export function ThreeViewer({
     setLoadingMessage("Loading model...");
 
     if (!skipCameraReset) {
-      setLoadError(false);
+      setLoadError(null);
       setSizeState({ status: "pending" });
       setModelSize(null);
       setCameraApplied(false);
+      setRetryCount(0);
+      setFileSize(null);
     } else {
       setSizeState({ status: "ok" });
       setTimeout(() => setFadeIn(false), 300);
@@ -415,18 +427,33 @@ export function ThreeViewer({
     if (skipCameraReset) return;
 
     const ac = new AbortController();
-    fetch(resolvedUrl, { method: "HEAD", credentials: "include", signal: ac.signal })
-      .then((res) => {
-        const len = res.headers.get("Content-Length");
-        if (len === null) {
+
+    (async () => {
+      try {
+        setLoadingMessage("Checking file size....");
+        const size = await getFileSizeFromUrl(resolvedUrl, 10_000);
+
+        if (!size) {
           setSizeState({ status: "unknown" });
           return;
         }
-        const bytes = parseInt(len, 10);
-        if (bytes > maxModelBytes) setSizeState({ status: "too-large", bytes });
-        else setSizeState({ status: "ok" });
-      })
-      .catch(() => setSizeState({ status: "unknown" }));
+
+        setFileSize(size);
+        console.log(
+          `Model file size: ${formatBytes(size)}, Max allowed: ${formatBytes(maxModelBytes)}`
+        );
+
+        if (size > maxModelBytes) {
+          setSizeState({ status: "too-large", bytes: size });
+        } else {
+          setSizeState({ status: "ok" });
+        }
+      } catch (error) {
+        console.error("Error checking file size:", error);
+        setSizeState({ status: "unknown" });
+      }
+    })();
+
     return () => ac.abort();
   }, [resolvedUrl, maxModelBytes, skipCameraReset]);
 
@@ -447,13 +474,25 @@ export function ThreeViewer({
           <AlertTriangle className="w-8 h-8 mx-auto text-amber-600 mb-3" />
           <p className="text-lg font-medium text-amber-700">Model too large to load</p>
           <p className="mt-2 text-sm text-gray-600">
-            This model is about {mb} MB. To prevent performance issues, only models under{" "}
-            {maxMb} MB are loaded. Consider:
+            File size: <span className="font-semibold">{mb} MB</span> (limit: {maxMb} MB)
           </p>
-          <ul className="mt-3 text-sm text-gray-600 space-y-1">
-            <li>• Using Draco compression (.glb with Draco)</li>
-            <li>• Reducing texture resolution</li>
-            <li>• Optimizing the geometry</li>
+          <ul className="mt-4 text-sm text-gray-600 space-y-2 text-left">
+            <li className="flex items-start">
+              <span className="mr-2">•</span>
+              <span>Use <a href="https://www.npmjs.com/package/gltf-pipeline" className="text-blue-600 hover:underline">glTF pipeline</a> to compress with Draco</span>
+            </li>
+            <li className="flex items-start">
+              <span className="mr-2">•</span>
+              <span>Reduce texture resolution (4K → 2K)</span>
+            </li>
+            <li className="flex items-start">
+              <span className="mr-2">•</span>
+              <span>Remove unused geometry or materials</span>
+            </li>
+            <li className="flex items-start">
+              <span className="mr-2">•</span>
+              <span>Use <a href="https://modelviewer.dev/" className="text-blue-600 hover:underline">model-viewer</a> tools to optimize</span>
+            </li>
           </ul>
         </div>
       </div>
@@ -465,10 +504,35 @@ export function ThreeViewer({
       <div className="w-full h-full flex items-center justify-center bg-[#e8ecf0]">
         <div className="max-w-md p-6 text-center">
           <AlertTriangle className="w-8 h-8 mx-auto text-red-600 mb-3" />
-          <p className="text-lg font-medium text-red-600">Unable to load 3D model</p>
-          <p className="mt-2 text-sm text-gray-600">
-            The file may be corrupted, too large for the browser, or the request failed.
-          </p>
+          <p className="text-lg font-medium text-red-700">{loadError.title}</p>
+          <p className="mt-2 text-sm text-gray-700">{loadError.message}</p>
+          {loadError.details && (
+            <p className="mt-2 text-xs text-gray-500 font-mono break-all">{loadError.details}</p>
+          )}
+          {loadError.suggestions && loadError.suggestions.length > 0 && (
+            <>
+              <p className="mt-4 text-sm font-semibold text-gray-600">Solutions:</p>
+              <ul className="mt-2 text-sm text-gray-600 space-y-1 text-left">
+                {loadError.suggestions.map((suggestion, i) => (
+                  <li key={i} className="flex items-start">
+                    <span className="mr-2">•</span>
+                    <span>{suggestion}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {retryCount < 2 && (
+            <button
+              onClick={() => {
+                setLoadError(null);
+                setRetryCount(retryCount + 1);
+              }}
+              className="mt-4 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 text-sm"
+            >
+              Retry
+            </button>
+          )}
         </div>
       </div>
     );
@@ -478,7 +542,12 @@ export function ThreeViewer({
 
   return (
     <div className="w-full h-full bg-[#e8ecf0] relative">
-      <ViewerErrorBoundary onError={() => setLoadError(true)}>
+      <ViewerErrorBoundary
+        onError={(error) => {
+          console.error("Model loading error:", error);
+          setLoadError(error);
+        }}
+      >
         <Suspense
           fallback={
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
@@ -580,18 +649,65 @@ export function ThreeViewer({
 
 interface ViewerErrorBoundaryProps {
   children: ReactNode;
-  onError: () => void;
+  onError: (error: ErrorDetails) => void;
 }
 
 class ViewerErrorBoundary extends Component<ViewerErrorBoundaryProps, { hasError: boolean }> {
   state = { hasError: false };
 
-  static getDerivedStateFromError(): { hasError: boolean } {
+  static getDerivedStateFromError(error: Error): { hasError: boolean } {
     return { hasError: true };
   }
 
-  componentDidCatch(): void {
-    this.props.onError();
+  componentDidCatch(error: Error): void {
+    console.error("ViewerErrorBoundary caught error:", error);
+
+    let errorDetails: ErrorDetails = {
+      title: "Failed to load 3D model",
+      message: "An unexpected error occurred while loading or rendering the model.",
+      details: error.message,
+      suggestions: [
+        "Try refreshing the page and loading the model again",
+        "Check browser console for detailed error information (F12)",
+        "Ensure your graphics drivers are up to date",
+      ],
+    };
+
+    // Detect specific error types
+    if (error.message.includes("WebGL")) {
+      errorDetails = {
+        title: "WebGL Error",
+        message: "Your browser or GPU does not support the required 3D features.",
+        details: error.message,
+        suggestions: [
+          "Update your graphics drivers",
+          "Try using a different browser (Chrome, Firefox, Safari)",
+          "Check if hardware acceleration is enabled in browser settings",
+        ],
+      };
+    } else if (error.message.includes("memory") || error.message.includes("Memory")) {
+      errorDetails = {
+        title: "Out of Memory",
+        message: "The browser ran out of memory while loading this model.",
+        suggestions: [
+          "Close other browser tabs and applications",
+          "Try loading a smaller model",
+          "Increase available RAM",
+        ],
+      };
+    } else if (error.message.includes("timeout") || error.message.includes("Timeout")) {
+      errorDetails = {
+        title: "Loading Timeout",
+        message: "The model took too long to download or load.",
+        suggestions: [
+          "Check your internet connection speed",
+          "Try again in a moment",
+          "Request a compressed version of the model",
+        ],
+      };
+    }
+
+    this.props.onError(errorDetails);
   }
 
   render(): ReactNode {

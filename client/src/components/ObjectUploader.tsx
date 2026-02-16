@@ -61,7 +61,7 @@ interface ObjectUploaderProps {
  */
 export function ObjectUploader({
   maxNumberOfFiles = 1,
-  maxFileSize = 150485760, // 10MB default
+  maxFileSize = 200 * 1024 * 1024, // 200MB default - realistic for browser stability
   onGetUploadParameters,
   onComplete,
   buttonClassName,
@@ -82,6 +82,9 @@ export function ObjectUploader({
       })
       .on("complete", (result) => {
         onComplete?.(result);
+      })
+      .on("error", (error) => {
+        console.error("Upload error:", error);
       })
   );
 

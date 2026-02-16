@@ -6,6 +6,12 @@ import { createServer } from "http";
 const app = express();
 const httpServer = createServer(app);
 
+// Set timeouts for large file transfers
+// Request timeout: 5 minutes for large uploads
+httpServer.requestTimeout = 5 * 60 * 1000;
+// Keep-alive timeout: 65 seconds (must be longer than request timeout)
+httpServer.keepAliveTimeout = 65 * 1000;
+
 declare module "http" {
   interface IncomingMessage {
     rawBody: unknown;
@@ -21,6 +27,18 @@ app.use(
 );
 
 app.use(express.urlencoded({ extended: false }));
+
+// Middleware to set response timeout for large files
+app.use((req, res, next) => {
+  // Set a 5-minute timeout for responses (for large file downloads)
+  setTimeout(() => {
+    if (!res.headersSent) {
+      res.status(408).json({ error: "Request timeout - file transfer took too long" });
+    }
+  }, 5 * 60 * 1000);
+
+  next();
+});
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
