@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { ThreeViewer, type CameraState } from "@/components/ThreeViewer";
+import { ThreeViewer, type CameraState } from "@/components/ThreeViewerOptimized";
 import { Header } from "@/components/Header";
 import { useModels } from "@/hooks/use-models";
 import { useAuth } from "@/hooks/use-auth";
