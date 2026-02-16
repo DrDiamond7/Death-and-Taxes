@@ -11,6 +11,7 @@ import {
   useState,
   useEffect,
   useRef,
+  useMemo,
   useLayoutEffect,
   useCallback,
   Component,
@@ -96,6 +97,7 @@ interface ModelProps {
 function Model({ url, onBoundsReady, onOptimized }: ModelProps) {
   const resolved = resolveUrl(url);
   const { scene } = useGLTF(resolved, true);
+  const clonedScene = useMemo(() => scene.clone(true), [scene]);
   const groupRef = useRef<THREE.Group>(null);
   const { scene: threeScene } = useThree();
 
@@ -112,7 +114,6 @@ function Model({ url, onBoundsReady, onOptimized }: ModelProps) {
 
     group.position.set(-_center.x, -_center.y + _size.y * 0.1, -_center.z);
 
-    // Optimize model
     optimizeModel(group);
     applyShadows(group);
 
@@ -131,7 +132,7 @@ function Model({ url, onBoundsReady, onOptimized }: ModelProps) {
 
   return (
     <group ref={groupRef}>
-      <primitive object={scene} />
+      <primitive object={clonedScene} />
     </group>
   );
 }
@@ -155,6 +156,8 @@ function SiteWithOverlay({
   const resolvedOverlay = resolveUrl(overlayUrl);
   const siteGltf = useGLTF(resolvedSite, true);
   const overlayGltf = useGLTF(resolvedOverlay, true);
+  const clonedSiteScene = useMemo(() => siteGltf.scene.clone(true), [siteGltf.scene]);
+  const clonedOverlayScene = useMemo(() => overlayGltf.scene.clone(true), [overlayGltf.scene]);
   const wrapperRef = useRef<THREE.Group>(null);
   const siteRef = useRef<THREE.Group>(null);
   const overlayRef = useRef<THREE.Group>(null);
@@ -191,7 +194,6 @@ function SiteWithOverlay({
       -ref.center.z
     );
 
-    // Optimize model
     optimizeModel(wrapper);
     applyShadows(wrapper);
 
@@ -211,10 +213,10 @@ function SiteWithOverlay({
   return (
     <group ref={wrapperRef}>
       <group ref={siteRef}>
-        <primitive object={siteGltf.scene} />
+        <primitive object={clonedSiteScene} />
       </group>
       <group ref={overlayRef}>
-        <primitive object={overlayGltf.scene} />
+        <primitive object={clonedOverlayScene} />
       </group>
     </group>
   );
@@ -522,10 +524,21 @@ export function ThreeViewer({
               </ul>
             </>
           )}
-          {retryCount < 2 && (
+          {retryCount < 3 && (
             <button
+              data-testid="button-retry-model"
               onClick={() => {
+                if (resolvedUrl) {
+                  try { useGLTF.clear(resolvedUrl); } catch {}
+                }
+                if (siteModelUrl) {
+                  const resolvedSite = siteModelUrl.startsWith("http") ? siteModelUrl : siteModelUrl.startsWith("/") ? siteModelUrl : `/objects/${siteModelUrl}`;
+                  try { useGLTF.clear(resolvedSite); } catch {}
+                }
                 setLoadError(null);
+                setSizeState({ status: "ok" });
+                setModelSize(null);
+                setCameraApplied(false);
                 setRetryCount(retryCount + 1);
               }}
               className="mt-4 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 text-sm"
@@ -543,6 +556,7 @@ export function ThreeViewer({
   return (
     <div className="w-full h-full bg-[#e8ecf0] relative">
       <ViewerErrorBoundary
+        resetKey={`${modelUrl}-${retryCount}`}
         onError={(error) => {
           console.error("Model loading error:", error);
           setLoadError(error);
@@ -590,6 +604,7 @@ export function ThreeViewer({
               <Environment preset="city" />
               {isSiteMode ? (
                 <SiteWithOverlay
+                  key={`site-${siteModelUrl}-${modelUrl}-${retryCount}`}
                   siteUrl={siteModelUrl!}
                   overlayUrl={modelUrl}
                   onBoundsReady={handleBoundsReady}
@@ -597,7 +612,7 @@ export function ThreeViewer({
                   onOptimized={handleOptimized}
                 />
               ) : (
-                <Model url={modelUrl} onBoundsReady={handleBoundsReady} onOptimized={handleOptimized} />
+                <Model key={`model-${modelUrl}-${retryCount}`} url={modelUrl} onBoundsReady={handleBoundsReady} onOptimized={handleOptimized} />
               )}
               {modelSize && (
                 <AutoFitCamera
@@ -650,6 +665,7 @@ export function ThreeViewer({
 interface ViewerErrorBoundaryProps {
   children: ReactNode;
   onError: (error: ErrorDetails) => void;
+  resetKey?: string | number;
 }
 
 class ViewerErrorBoundary extends Component<ViewerErrorBoundaryProps, { hasError: boolean }> {
@@ -657,6 +673,12 @@ class ViewerErrorBoundary extends Component<ViewerErrorBoundaryProps, { hasError
 
   static getDerivedStateFromError(error: Error): { hasError: boolean } {
     return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: ViewerErrorBoundaryProps) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
   }
 
   componentDidCatch(error: Error): void {
